@@ -1,4 +1,4 @@
-import { Buffer, StateU16, StateU24, StateU8, StateZero, getU16, getU24, getU8, setU16, setU24, setU8 } from "./runtime_base"
+import { Buffer, StateU16, StateU24, StateU8, StateZero, getU16, getU24, getU8, setU16, setU24, setU8 } from "./runtime_base.ts"
 
 export const binState = (length: number): [number, Error | null] => {
     if (length < 0) return [0, new Error(`negative bin length: ${length}`)];

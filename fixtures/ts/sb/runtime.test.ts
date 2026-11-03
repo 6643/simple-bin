@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
 
 import {
     Buffer,
@@ -30,7 +31,7 @@ import {
     StateU8,
     validatePaddingZero,
     writeHeader,
-} from "./type";
+} from "./type.ts";
 
 const encodeGameWireForTest = (id: number, name: string): Uint8Array => {
     const [nameState, nameErr] = name.length === 0
@@ -46,56 +47,56 @@ const encodeGameWireForTest = (id: number, name: string): Uint8Array => {
     if (headerErr !== undefined) throw headerErr;
 
     const buf = new Buffer();
-    expect(buf.write(header)).toBeNull();
-    if (id !== 0) expect(setU32(buf, id)).toBeNull();
-    expect(setText(buf, nameState, name)).toBeNull();
+    assert.equal(buf.write(header), null);
+    if (id !== 0) assert.equal(setU32(buf, id), null);
+    assert.equal(setText(buf, nameState, name), null);
     return buf.bytes;
 };
 
 describe("runtime header helpers", () => {
     test("./type keeps representative runtime exports usable", () => {
         const [header, headerErr] = writeHeader([1, 1], [1, 0]);
-        expect(headerErr).toBeUndefined();
-        expect(Array.from(header)).toEqual([0x80]);
+        assert.equal(headerErr, undefined);
+        assert.deepEqual(Array.from(header), [0x80]);
 
         const textBuf = new Buffer(new Uint8Array([0x02, 0x68, 0x69]));
         const [text, textErr] = getText(textBuf, StateU8);
-        expect(textErr).toBeNull();
-        expect(text).toBe("hi");
+        assert.equal(textErr, null);
+        assert.equal(text, "hi");
 
         const binBuf = new Buffer();
-        expect(setBin(binBuf, StateU8, new Uint8Array([0x01, 0x02]))).toBeNull();
-        expect(binBuf.bytes).toEqual(new Uint8Array([0x02, 0x01, 0x02]));
+        assert.equal(setBin(binBuf, StateU8, new Uint8Array([0x01, 0x02])), null);
+        assert.deepEqual(binBuf.bytes, new Uint8Array([0x02, 0x01, 0x02]));
     });
 
     test("protocol Game vectors match spec bytes", () => {
-        expect(encodeGameWireForTest(0, "lol")).toEqual(new Uint8Array([0x20, 0x03, 0x6c, 0x6f, 0x6c]));
-        expect(encodeGameWireForTest(7, "")).toEqual(new Uint8Array([0x80, 0x07, 0x00, 0x00, 0x00]));
-        expect(encodeGameWireForTest(7, "lol")).toEqual(new Uint8Array([0xa0, 0x07, 0x00, 0x00, 0x00, 0x03, 0x6c, 0x6f, 0x6c]));
+        assert.deepEqual(encodeGameWireForTest(0, "lol"), new Uint8Array([0x20, 0x03, 0x6c, 0x6f, 0x6c]));
+        assert.deepEqual(encodeGameWireForTest(7, ""), new Uint8Array([0x80, 0x07, 0x00, 0x00, 0x00]));
+        assert.deepEqual(encodeGameWireForTest(7, "lol"), new Uint8Array([0xa0, 0x07, 0x00, 0x00, 0x00, 0x03, 0x6c, 0x6f, 0x6c]));
     });
 
     test("readHeader rejects oversized header bytes with Go-compatible error", () => {
         const [, err] = readHeader(new Uint8Array([0x80, 0x00]), [1, 2, 1], "demo header");
 
-        expect(err?.message).toBe("demo header invalid header size: 2 != 1");
+        assert.equal(err?.message, "demo header invalid header size: 2 != 1");
     });
 
     test("readHeader rejects undersized header bytes with Go-compatible error", () => {
         const [, err] = readHeader(new Uint8Array(0), [1, 2, 1], "demo header");
 
-        expect(err?.message).toBe("demo header invalid header size: 0 != 1");
+        assert.equal(err?.message, "demo header invalid header size: 0 != 1");
     });
 
     test("readHeader rejects invalid field width with Go-compatible error", () => {
         const [, err] = readHeader(new Uint8Array([0x00]), [1, 3], "demo header");
 
-        expect(err?.message).toBe("demo header: header field[1] invalid width: 3");
+        assert.equal(err?.message, "demo header: header field[1] invalid width: 3");
     });
 
     test("writeHeader rejects invalid field width with Go-compatible error", () => {
         const [, err] = writeHeader([1, 3], [1, 0]);
 
-        expect(err?.message).toBe("header field[1] invalid width: 3");
+        assert.equal(err?.message, "header field[1] invalid width: 3");
     });
 
     test("writeHeader returns exact-sized bytes that readHeader roundtrips", () => {
@@ -103,23 +104,23 @@ describe("runtime header helpers", () => {
         const values = [1, 2, 3, 0, 1, 0] as const;
         const [header, writeErr] = writeHeader(widths, values);
 
-        expect(writeErr).toBeUndefined();
-        expect(header.byteLength).toBe(headerSize(widths.reduce((sum, width) => sum + width, 0)));
+        assert.equal(writeErr, undefined);
+        assert.equal(header.byteLength, headerSize(widths.reduce((sum, width) => sum + width, 0)));
 
         const [decoded, readErr] = readHeader(header, widths, "demo header");
-        expect(readErr).toBeUndefined();
-        expect(decoded).toEqual([...values]);
+        assert.equal(readErr, undefined);
+        assert.deepEqual(decoded, [...values]);
     });
 
 	test("protocol demo cross-byte header matches spec bytes", () => {
 		const [header, writeErr] = writeHeader([1, 2, 2, 2, 2], [1, 1, 2, 0, 1]);
 
-		expect(writeErr).toBeUndefined();
-		expect(Array.from(header)).toEqual([0xB0, 0x80]);
+		assert.equal(writeErr, undefined);
+		assert.deepEqual(Array.from(header), [0xB0, 0x80]);
 
 		const [decoded, readErr] = readHeader(header, [1, 2, 2, 2, 2], "Demo header");
-		expect(readErr).toBeUndefined();
-		expect(decoded).toEqual([1, 1, 2, 0, 1]);
+		assert.equal(readErr, undefined);
+		assert.deepEqual(decoded, [1, 1, 2, 0, 1]);
 	});
 });
 
@@ -127,70 +128,70 @@ describe("runtime list and block guards", () => {
     test("decodeBitmap rejects negative count with Error instead of RangeError", () => {
         const [bits, err] = decodeBitmap(new Uint8Array(0), -1);
 
-        expect(bits).toEqual([]);
-        expect(err).toBeInstanceOf(Error);
-        expect(err).not.toBeInstanceOf(RangeError);
-        expect(err?.message).toBe("bitmap invalid count: -1");
+        assert.deepEqual(bits, []);
+        assert.ok((err instanceof Error));
+        assert.ok(!(err instanceof RangeError));
+        assert.equal(err?.message, "bitmap invalid count: -1");
     });
 
     test("decodeStateBlock rejects negative count with Error instead of RangeError", () => {
         const [states, err] = decodeStateBlock(new Uint8Array(0), -1);
 
-        expect(states).toEqual([]);
-        expect(err).toBeInstanceOf(Error);
-        expect(err).not.toBeInstanceOf(RangeError);
-        expect(err?.message).toBe("state block invalid count: -1");
+        assert.deepEqual(states, []);
+        assert.ok((err instanceof Error));
+        assert.ok(!(err instanceof RangeError));
+        assert.equal(err?.message, "state block invalid count: -1");
     });
 
     test("getListCount reports encoded zero count", () => {
         const buf = new Buffer(new Uint8Array([0x00]));
 
         const [, err] = getListCount(buf, StateU8);
-        expect(err?.message).toBe("list count state 1 encoded zero count");
+        assert.equal(err?.message, "list count state 1 encoded zero count");
     });
 
     test("getListCount rejects illegal list state", () => {
         const buf = new Buffer(new Uint8Array(0));
 
         const [, err] = getListCount(buf, 2);
-        expect(err?.message).toBe("list count state 2 is illegal");
+        assert.equal(err?.message, "list count state 2 is illegal");
     });
 
     test("validatePaddingZero rejects negative usedBits", () => {
         const err = validatePaddingZero(new Uint8Array([0x00]), -1, "bitmap");
 
-        expect(err?.message).toBe("bitmap invalid used bits: -1 not in [0,8]");
+        assert.equal(err?.message, "bitmap invalid used bits: -1 not in [0,8]");
     });
 
     test("validatePaddingZero rejects oversized usedBits", () => {
         const err = validatePaddingZero(new Uint8Array([0x00]), 9, "bitmap");
 
-        expect(err?.message).toBe("bitmap invalid used bits: 9 not in [0,8]");
+        assert.equal(err?.message, "bitmap invalid used bits: 9 not in [0,8]");
     });
 
 	test("protocol text list item header block matches spec bytes", () => {
 		const [header, err] = encodeStateBlock([1, 0, 2, 1, 0]);
 
-		expect(err).toBeNull();
-		expect(Array.from(header)).toEqual([0x49, 0x00]);
+		assert.equal(err, null);
+		assert.deepEqual(Array.from(header), [0x49, 0x00]);
 
 		const [states, decodeErr] = decodeStateBlock(header, 5);
-		expect(decodeErr).toBeNull();
-		expect(states).toEqual([1, 0, 2, 1, 0]);
+		assert.equal(decodeErr, null);
+		assert.deepEqual(states, [1, 0, 2, 1, 0]);
 	});
 
 	test("protocol bitmap examples match spec bytes", () => {
-		expect(Array.from(encodeBitmap([true, true, false, false, true]))).toEqual([0xC8]);
-		expect(Array.from(encodeBitmap([false, true, false, true]))).toEqual([0x50]);
+		assert.deepEqual(Array.from(encodeBitmap([true, true, false, false, true])), [0xC8]);
+		assert.deepEqual(Array.from(encodeBitmap([false, true, false, true])), [0x50]);
 
 		const [bits, err] = decodeBitmap(new Uint8Array([0xC8]), 5);
-		expect(err).toBeNull();
-		expect(bits).toEqual([true, true, false, false, true]);
+		assert.equal(err, null);
+		assert.deepEqual(bits, [true, true, false, false, true]);
 	});
 });
 
 describe("runtime numeric setters", () => {
-    test.each([
+    const numericCases: any[][] = [
         ["setU8", setU8, -1, "u8 out of range: -1"],
         ["setU8", setU8, 1.5, "u8 requires finite integer: 1.5"],
         ["setU8", setU8, Number.NaN, "u8 requires finite integer: NaN"],
@@ -226,46 +227,57 @@ describe("runtime numeric setters", () => {
         ["setI32", setI32, Number.NaN, "i32 requires finite integer: NaN"],
         ["setI32", setI32, Number.NEGATIVE_INFINITY, "i32 requires finite integer: -Infinity"],
         ["setI32", setI32, 2147483648, "i32 out of range: 2147483648"],
-    ])("%s rejects invalid numeric input %p", (_name, setter, value, message) => {
+
+    ];
+    for (const [_name, setter, value, message] of numericCases) {
+        test(`${_name} rejects invalid numeric input ${String(value)}`, () => {
         const buf = new Buffer();
 
         const err = setter(buf, value);
 
-        expect(err).toBeInstanceOf(Error);
-        expect(err?.message).toBe(message);
-        expect(buf.bytes).toEqual(new Uint8Array(0));
-    });
+        assert.ok((err instanceof Error));
+        assert.equal(err?.message, message);
+        assert.deepEqual(buf.bytes, new Uint8Array(0));
+        });
+    }
 
-    test.each([
+    const floatCases: any[][] = [
         ["setF32", setF32, getF32],
         ["setF64", setF64, getF64],
-    ])("%s accepts finite numbers, NaN, and Infinity", (_name, setter, getter) => {
+
+    ];
+    for (const [_name, setter, getter] of floatCases) {
+        test(`${_name} accepts finite numbers, NaN, and Infinity`, () => {
         const finiteBuf = new Buffer();
-        expect(setter(finiteBuf, 1.25)).toBeNull();
-        expect(finiteBuf.bytes.byteLength).toBeGreaterThan(0);
+        assert.equal(setter(finiteBuf, 1.25), null);
+        assert.ok((finiteBuf.bytes.byteLength > 0));
         const [finiteValue, finiteErr] = getter(new Buffer(finiteBuf.bytes));
-        expect(finiteErr).toBeNull();
-        expect(finiteValue).toBe(1.25);
+        assert.equal(finiteErr, null);
+        assert.equal(finiteValue, 1.25);
 
         const nanBuf = new Buffer();
-        expect(setter(nanBuf, Number.NaN)).toBeNull();
+        assert.equal(setter(nanBuf, Number.NaN), null);
         const [nanValue, nanErr] = getter(new Buffer(nanBuf.bytes));
-        expect(nanErr).toBeNull();
-        expect(Number.isNaN(nanValue)).toBeTrue();
+        assert.equal(nanErr, null);
+        assert.equal(Number.isNaN(nanValue), true);
 
         const infBuf = new Buffer();
-        expect(setter(infBuf, Number.POSITIVE_INFINITY)).toBeNull();
+        assert.equal(setter(infBuf, Number.POSITIVE_INFINITY), null);
         const [infValue, infErr] = getter(new Buffer(infBuf.bytes));
-        expect(infErr).toBeNull();
-        expect(infValue).toBe(Number.POSITIVE_INFINITY);
-    });
+        assert.equal(infErr, null);
+        assert.equal(infValue, Number.POSITIVE_INFINITY);
+        });
+    }
 
-    test.each([
+    const bigintCases: any[][] = [
         ["setU64", setU64, -1n, "u64 out of range: -1"],
         ["setU64", setU64, 0x1_0000_0000_0000_0000n, "u64 out of range: 18446744073709551616"],
         ["setI64", setI64, -0x8000_0000_0000_0001n, "i64 out of range: -9223372036854775809"],
         ["setI64", setI64, 0x8000_0000_0000_0000n, "i64 out of range: 9223372036854775808"],
-    ])("%s returns Error instead of throwing for out-of-range bigint %p", (_name, setter, value, message) => {
+
+    ];
+    for (const [_name, setter, value, message] of bigintCases) {
+        test(`${_name} returns Error instead of throwing for out-of-range bigint ${String(value)}`, () => {
         const buf = new Buffer();
         let thrown: unknown;
         let err: Error | null = null;
@@ -276,16 +288,20 @@ describe("runtime numeric setters", () => {
             thrown = cause;
         }
 
-        expect(thrown).toBeUndefined();
-        expect(err).toBeInstanceOf(Error);
-        expect(err?.message).toBe(message);
-        expect(buf.bytes).toEqual(new Uint8Array(0));
-    });
+        assert.equal(thrown, undefined);
+        assert.ok((err instanceof Error));
+        assert.equal(err?.message, message);
+        assert.deepEqual(buf.bytes, new Uint8Array(0));
+        });
+    }
 
-    test.each([
+    const nonBigintCases: any[][] = [
         ["setU64", setU64, 1 as any, "u64 requires bigint: 1"],
         ["setI64", setI64, "1" as any, "i64 requires bigint: 1"],
-    ])("%s returns Error instead of throwing for non-bigint input %p", (_name, setter, value, message) => {
+
+    ];
+    for (const [_name, setter, value, message] of nonBigintCases) {
+        test(`${_name} returns Error instead of throwing for non-bigint input ${String(value)}`, () => {
         const buf = new Buffer();
         let thrown: unknown;
         let err: Error | null = null;
@@ -296,11 +312,12 @@ describe("runtime numeric setters", () => {
             thrown = cause;
         }
 
-        expect(thrown).toBeUndefined();
-        expect(err).toBeInstanceOf(Error);
-        expect(err?.message).toBe(message);
-        expect(buf.bytes).toEqual(new Uint8Array(0));
-    });
+        assert.equal(thrown, undefined);
+        assert.ok((err instanceof Error));
+        assert.equal(err?.message, message);
+        assert.deepEqual(buf.bytes, new Uint8Array(0));
+        });
+    }
 });
 
 describe("runtime text UTF-8 semantics", () => {
@@ -309,7 +326,7 @@ describe("runtime text UTF-8 semantics", () => {
 
         const [, err] = getText(buf, StateU8);
 
-        expect(err).toBeInstanceOf(Error);
+        assert.ok((err instanceof Error));
     });
 
     test("setText rejects invalid UTF-8 input", () => {
@@ -317,29 +334,29 @@ describe("runtime text UTF-8 semantics", () => {
 
         const err = setText(buf, StateU8, "\ud800");
 
-        expect(err).toBeInstanceOf(Error);
+        assert.ok((err instanceof Error));
     });
 
     test("valid UTF-8 text roundtrips", () => {
         const writeBuf = new Buffer();
         const value = "你好, runtime";
 
-        expect(setText(writeBuf, StateU8, value)).toBeNull();
+        assert.equal(setText(writeBuf, StateU8, value), null);
 
         const [got, err] = getText(new Buffer(writeBuf.bytes), StateU8);
-        expect(err).toBeNull();
-        expect(got).toBe(value);
+        assert.equal(err, null);
+        assert.equal(got, value);
     });
 
 	test("getText rejects non-canonical u16 state for short payload", () => {
 		const [, err] = getText(new Buffer(new Uint8Array([0x03, 0x00, 0x6c, 0x6f, 0x6c])), StateU16);
 
-		expect(err?.message).toBe("text state 2 is not canonical for length 3");
+		assert.equal(err?.message, "text state 2 is not canonical for length 3");
 	});
 
 	test("getBin rejects non-canonical u16 state for short payload", () => {
 		const [, err] = getBin(new Buffer(new Uint8Array([0x03, 0x00, 0x09, 0x08, 0x07])), StateU16);
 
-		expect(err?.message).toBe("bin state 2 is not canonical for length 3");
+		assert.equal(err?.message, "bin state 2 is not canonical for length 3");
 	});
 });

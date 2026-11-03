@@ -1,5 +1,5 @@
-import { BitReader, BitWriter, headerSize } from "./runtime_base"
-import type { Err } from "./runtime_base"
+import { BitReader, BitWriter, headerSize } from "./runtime_base.ts"
+import type { Err } from "./runtime_base.ts"
 
 export const encodeBitmap = (bits: boolean[]): Uint8Array => {
     const writer = new BitWriter(bits.length);

@@ -1,4 +1,4 @@
-import * as rtc from "./runtime_core"
+import * as rtc from "./runtime_core.ts"
 
 type Buffer = rtc.Buffer
 type Err = rtc.Err

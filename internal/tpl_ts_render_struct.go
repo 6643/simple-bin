@@ -6,8 +6,8 @@ func (g *TsGenerator) renderStructFile(st TplStruct) string {
 	metaName := CamelCase(st.Name) + "Meta"
 
 	var w sourceWriter
-	w.Line("import * as rt from \"./runtime_core\"")
-	w.Line("import * as rm from \"./runtime_meta\"")
+	w.Line("import * as rt from \"./runtime_core.ts\"")
+	w.Line("import * as rm from \"./runtime_meta.ts\"")
 	for _, line := range g.tsStructImportLines(st) {
 		w.Line(line)
 	}

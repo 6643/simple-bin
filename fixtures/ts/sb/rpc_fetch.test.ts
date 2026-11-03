@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, test } from "node:test";
+import assert from "node:assert/strict";
 
-import { RpcClient, RpcErrCode } from "./rpc";
+import { RpcClient, RpcErrCode } from "./rpc.ts";
 
 const originalFetch = globalThis.fetch;
 
@@ -31,9 +32,9 @@ describe("rpc fetch", () => {
         const client = new RpcClient({ host: "http://example.com", maxRespBytes: 4 }) as any;
         const [bytes, status] = await client._fetch("get_count", new Uint8Array(0));
 
-        expect(status).toBe(RpcErrCode.RespErr);
-        expect(bytes).toBeNull();
-        expect(arrayBufferCalled).toBeFalse();
+        assert.equal(status, RpcErrCode.RespErr);
+        assert.equal(bytes, null);
+        assert.equal(arrayBufferCalled, false);
     });
 
     test("preserves unknown http status", async () => {
@@ -42,7 +43,7 @@ describe("rpc fetch", () => {
         const client = new RpcClient({ host: "http://example.com" }) as any;
         const [bytes, status] = await client._fetch("get_count", new Uint8Array(0));
 
-        expect(bytes).toBeNull();
-        expect(status).toBe(429);
+        assert.equal(bytes, null);
+        assert.equal(status, 429);
     });
 });

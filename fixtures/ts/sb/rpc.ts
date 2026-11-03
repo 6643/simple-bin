@@ -1,20 +1,22 @@
-import * as rt from "./runtime_core"
-import { DefaultOrderStatus, IsAssignableOrderStatus, IsOrderStatus, NormalizeOrderStatus, OrderStatus, getOrderStatusListBody, setOrderStatusListBody } from "./enum"
-import { SimInfo, getSimInfoListBody, newSimInfo, readSimInfo, setSimInfo, setSimInfoListBody } from "./struct_sim_info"
+import * as rt from "./runtime_core.ts"
+import { DefaultOrderStatus, IsAssignableOrderStatus, IsDefaultOrderStatus, IsOrderStatus, NormalizeOrderStatus, OrderStatus, getOrderStatusListBody, setOrderStatusListBody } from "./enum.ts"
+import type { SimInfo } from "./struct_sim_info.ts"
+import { getSimInfoListBody, newSimInfo, readSimInfo, setSimInfo, setSimInfoListBody } from "./struct_sim_info.ts"
 
 const defaultMaxRespBytes = 4 * 1024 * 1024;
 const maxSafeRespBytes = Number.MAX_SAFE_INTEGER;
 const maxTimeoutMs = 2147483647;
 
-export enum RpcErrCode {
-    Ok = 200,
-    NoConn = 0,
-    Timeout = 408,
-    ReqErr = 400,
-    RespErr = 500,
-    NotAuth = 401,
-    NotExist = 404,
-}
+export const RpcErrCode = {
+    Ok: 200,
+    NoConn: 0,
+    Timeout: 408,
+    ReqErr: 400,
+    RespErr: 500,
+    NotAuth: 401,
+    NotExist: 404,
+} as const;
+export type RpcErrCode = (typeof RpcErrCode)[keyof typeof RpcErrCode];
 
 export type RpcStatus = RpcErrCode | number;
 
@@ -117,7 +119,7 @@ async function readResponseBytes(res: Response, maxRespBytes: number): Promise<[
 
 _rpcClientProto._fetch = async function(this: _RpcClientState, path: string, body: Uint8Array): Promise<[Uint8Array | null, RpcStatus]> {
     const maxRetries = this.enableRetries ? this.retries : 0;
-    let lastStatus = RpcErrCode.NoConn;
+    let lastStatus: RpcStatus = RpcErrCode.NoConn;
     for (let i = 0; i <= maxRetries; i++) {
         if (i > 0) await new Promise((res) => setTimeout(res, i * 1000));
         const controller = new AbortController();

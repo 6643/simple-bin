@@ -115,7 +115,7 @@ func renderDocUsageDemos(w *sourceWriter, schema *TplSchema) {
 	w.Blank()
 	w.Line("### TypeScript Client")
 	w.Line("```typescript")
-	w.Line("import * as sb from \"./sb\";")
+	w.Line("import * as sb from \"./sb/_.ts\";")
 	w.Blank()
 	w.Line("async function demo() {")
 	w.Line("    const client = new sb.RpcClient({")

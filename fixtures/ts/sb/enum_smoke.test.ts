@@ -1,46 +1,47 @@
-import { describe, expect, test } from "bun:test";
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
 
-import * as _ from "./_";
+import * as _ from "./_.ts";
 
 describe("enum smoke", () => {
     test("AccountStatus validator accepts generated values", () => {
-        expect(_.IsAccountStatus(_.AccountStatus.Offline)).toBe(true);
-        expect(_.IsAccountStatus(_.AccountStatus.Deleted)).toBe(true);
-        expect(_.IsAccountStatus(255 as any)).toBe(false);
+        assert.equal(_.IsAccountStatus(_.AccountStatus.Offline), true);
+        assert.equal(_.IsAccountStatus(_.AccountStatus.Deleted), true);
+        assert.equal(_.IsAccountStatus(3 as any), false);
     });
     test("Type validator accepts generated values", () => {
-        expect(_.IsType(_.Type.Sim)).toBe(true);
-        expect(_.IsType(_.Type.Recharge)).toBe(true);
-        expect(_.IsType(255 as any)).toBe(false);
+        assert.equal(_.IsType(_.Type.Sim), true);
+        assert.equal(_.IsType(_.Type.Recharge), true);
+        assert.equal(_.IsType(2 as any), false);
     });
     test("Status validator accepts generated values", () => {
-        expect(_.IsStatus(_.Status.Ok)).toBe(true);
-        expect(_.IsStatus(_.Status.One)).toBe(true);
-        expect(_.IsStatus(255 as any)).toBe(false);
+        assert.equal(_.IsStatus(_.Status.Ok), true);
+        assert.equal(_.IsStatus(_.Status.One), true);
+        assert.equal(_.IsStatus(8 as any), false);
     });
     test("StatusA validator accepts generated values", () => {
-        expect(_.IsStatusA(_.StatusA.Ok)).toBe(true);
-        expect(_.IsStatusA(_.StatusA.Seven)).toBe(true);
-        expect(_.IsStatusA(255 as any)).toBe(false);
+        assert.equal(_.IsStatusA(_.StatusA.Ok), true);
+        assert.equal(_.IsStatusA(_.StatusA.Seven), true);
+        assert.equal(_.IsStatusA(8 as any), false);
     });
     test("ItemStatus validator accepts generated values", () => {
-        expect(_.IsItemStatus(_.ItemStatus.Offline)).toBe(true);
-        expect(_.IsItemStatus(_.ItemStatus.Online)).toBe(true);
-        expect(_.IsItemStatus(255 as any)).toBe(false);
+        assert.equal(_.IsItemStatus(_.ItemStatus.Offline), true);
+        assert.equal(_.IsItemStatus(_.ItemStatus.Online), true);
+        assert.equal(_.IsItemStatus(2 as any), false);
     });
     test("SimPickPhone validator accepts generated values", () => {
-        expect(_.IsSimPickPhone(_.SimPickPhone.No)).toBe(true);
-        expect(_.IsSimPickPhone(_.SimPickPhone.Abcc)).toBe(true);
-        expect(_.IsSimPickPhone(255 as any)).toBe(false);
+        assert.equal(_.IsSimPickPhone(_.SimPickPhone.No), true);
+        assert.equal(_.IsSimPickPhone(_.SimPickPhone.Abcc), true);
+        assert.equal(_.IsSimPickPhone(2 as any), false);
     });
     test("SimOperator validator accepts generated values", () => {
-        expect(_.IsSimOperator(_.SimOperator.Zz)).toBe(true);
-        expect(_.IsSimOperator(_.SimOperator.B)).toBe(true);
-        expect(_.IsSimOperator(255 as any)).toBe(false);
+        assert.equal(_.IsSimOperator(_.SimOperator.Zz), true);
+        assert.equal(_.IsSimOperator(_.SimOperator.B), true);
+        assert.equal(_.IsSimOperator(0 as any), false);
     });
     test("OrderStatus validator accepts generated values", () => {
-        expect(_.IsOrderStatus(_.OrderStatus.Pending)).toBe(true);
-        expect(_.IsOrderStatus(_.OrderStatus.Settled)).toBe(true);
-        expect(_.IsOrderStatus(255 as any)).toBe(false);
+        assert.equal(_.IsOrderStatus(_.OrderStatus.Pending), true);
+        assert.equal(_.IsOrderStatus(_.OrderStatus.Settled), true);
+        assert.equal(_.IsOrderStatus(7 as any), false);
     });
 });

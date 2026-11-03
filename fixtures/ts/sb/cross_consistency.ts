@@ -1,13 +1,6 @@
-import * as _ from "./_";
+import { readFileSync } from "node:fs";
 
-declare const Bun: {
-    argv: string[];
-    file: (path: string) => { text: () => Promise<string> };
-};
-
-declare const process: {
-    stdout: { write: (text: string) => void };
-};
+import * as _ from "./_.ts";
 
 type InputCase = {
     name: string;
@@ -153,9 +146,9 @@ const roundTripCase = (entry: InputCase): string => {
 };
 
 const main = async (): Promise<void> => {
-    const inputPath = Bun.argv[2];
+    const inputPath = process.argv[2];
     if (!inputPath) throw new Error("missing input path");
-    const text = await Bun.file(inputPath).text();
+    const text = readFileSync(inputPath, "utf8");
     const cases = JSON.parse(text) as InputCase[];
     const output: OutputCase[] = cases.map((entry) => ({
         name: entry.name,

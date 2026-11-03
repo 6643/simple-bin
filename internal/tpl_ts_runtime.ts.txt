@@ -1,2 +1,2 @@
-export * from "./runtime_core"
-export * from "./runtime_meta"
+export * from "./runtime_core.ts"
+export * from "./runtime_meta.ts"

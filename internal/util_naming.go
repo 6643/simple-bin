@@ -52,11 +52,3 @@ func CamelCase(s string) string {
 	r[0] = unicode.ToLower(r[0])
 	return string(r)
 }
-
-func APIGroup(name string) string {
-	parts := strings.Split(name, ".")
-	if len(parts) > 1 {
-		return parts[0]
-	}
-	return "api"
-}

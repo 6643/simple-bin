@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
 
-import { Buffer } from "./type";
-import { eqSimInfo, getSimInfo, newSimInfo, setSimInfo, validateSimInfo } from "./struct_sim_info";
+import { Buffer } from "./type.ts";
+import { eqSimInfo, getSimInfo, newSimInfo, setSimInfo, validateSimInfo } from "./struct_sim_info.ts";
 
 describe("struct smoke", () => {
     test("SimInfo public api remains usable", () => {
@@ -13,13 +14,13 @@ describe("struct smoke", () => {
         value.c = true;
         value.zip = new Uint8Array([0x01, 0x02, 0x03]);
 
-        expect(validateSimInfo(value)).toBeUndefined();
+        assert.equal(validateSimInfo(value), undefined);
 
         const buf = new Buffer();
-        expect(setSimInfo(buf, value)).toBeUndefined();
+        assert.equal(setSimInfo(buf, value), undefined);
 
         const [decoded, err] = getSimInfo(new Buffer(buf.bytes));
-        expect(err).toBeUndefined();
-        expect(eqSimInfo(value, decoded)).toBe(true);
+        assert.equal(err, undefined);
+        assert.equal(eqSimInfo(value, decoded), true);
     });
 });

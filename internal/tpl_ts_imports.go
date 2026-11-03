@@ -6,79 +6,140 @@ import (
 	"strings"
 )
 
-func (g *TsGenerator) tsStructImportLines(st TplStruct) []string {
-	enumImports := map[string]map[string]struct{}{}
-	structImports := map[string]map[string]struct{}{}
+// structImportGroup 区分仅类型导入与值导入.
+// TS 生成物中结构体类型是 `interface`, 在 node 的类型剥离下只能通过 `import type` 引入,
+// 混在普通 `import { ... }` 里会导致运行期 ERR_MODULE_NOT_FOUND.
+type structImportGroup struct {
+	typeNames  map[string]map[string]struct{}
+	valueNames map[string]map[string]struct{}
+}
 
-	add := func(group map[string]map[string]struct{}, file string, names ...string) {
-		if _, ok := group[file]; !ok {
-			group[file] = map[string]struct{}{}
+func newStructImportGroup() *structImportGroup {
+	return &structImportGroup{
+		typeNames:  map[string]map[string]struct{}{},
+		valueNames: map[string]map[string]struct{}{},
+	}
+}
+
+func putName(group map[string]map[string]struct{}, file string, name string) {
+	if _, ok := group[file]; !ok {
+		group[file] = map[string]struct{}{}
+	}
+	group[file][name] = struct{}{}
+}
+
+func (g *structImportGroup) addType(file string, name string) { putName(g.typeNames, file, name) }
+
+func (g *structImportGroup) addValue(file string, name string) { putName(g.valueNames, file, name) }
+
+func (g *structImportGroup) lines() []string {
+	files := make([]string, 0, len(g.typeNames)+len(g.valueNames))
+	seen := map[string]struct{}{}
+	for file := range g.typeNames {
+		if _, ok := seen[file]; ok {
+			continue
 		}
-		for _, name := range names {
-			group[file][name] = struct{}{}
+		seen[file] = struct{}{}
+		files = append(files, file)
+	}
+	for file := range g.valueNames {
+		if _, ok := seen[file]; ok {
+			continue
+		}
+		seen[file] = struct{}{}
+		files = append(files, file)
+	}
+	slices.Sort(files)
+
+	lines := make([]string, 0, len(files)*2)
+	for _, file := range files {
+		if names, ok := g.typeNames[file]; ok {
+			lines = append(lines, fmt.Sprintf("import type { %s } from %q", joinImportNames(names), file))
+		}
+		if names, ok := g.valueNames[file]; ok {
+			lines = append(lines, fmt.Sprintf("import { %s } from %q", joinImportNames(names), file))
 		}
 	}
+	return lines
+}
+
+func enumImportNames(typeName string) []string {
+	return []string{
+		typeName,
+		"Default" + typeName,
+		"Is" + typeName,
+		"IsAssignable" + typeName,
+		"IsDefault" + typeName,
+		"Normalize" + typeName,
+		"get" + typeName + "ListBody",
+		"set" + typeName + "ListBody",
+	}
+}
+
+func structValueImportNames(typeName string) []string {
+	return []string{
+		"new" + typeName,
+		"isZero" + typeName,
+		"validate" + typeName,
+		"read" + typeName,
+		"set" + typeName,
+		"eq" + typeName,
+		"get" + typeName + "ListBody",
+		"set" + typeName + "ListBody",
+	}
+}
+
+func structFileName(typeName string) string {
+	return "./struct_" + SnakeCase(typeName) + ".ts"
+}
+
+func (g *TsGenerator) tsStructImportLines(st TplStruct) []string {
+	enumImports := map[string]struct{}{}
+	structs := newStructImportGroup()
 
 	for _, field := range st.Fields {
 		typeName := PascalCase(field.Type.Name)
 		switch field.Type.Kind {
 		case TplKindEnum:
-			add(enumImports, "./enum", typeName, "Default"+typeName, "Is"+typeName, "IsAssignable"+typeName, "IsDefault"+typeName, "Normalize"+typeName, "get"+typeName+"ListBody", "set"+typeName+"ListBody")
+			for _, name := range enumImportNames(typeName) {
+				enumImports[name] = struct{}{}
+			}
 		case TplKindStruct:
 			if typeName == PascalCase(st.Name) {
 				continue
 			}
-			file := "./struct_" + SnakeCase(field.Type.Name)
-			add(structImports, file, typeName, "new"+typeName, "isZero"+typeName, "validate"+typeName, "read"+typeName, "set"+typeName, "eq"+typeName, "get"+typeName+"ListBody", "set"+typeName+"ListBody")
+			file := structFileName(field.Type.Name)
+			structs.addType(file, typeName)
+			for _, name := range structValueImportNames(typeName) {
+				structs.addValue(file, name)
+			}
 		}
 	}
 
-	lines := make([]string, 0, len(enumImports)+len(structImports))
-	if names, ok := enumImports["./enum"]; ok {
-		lines = append(lines, fmt.Sprintf("import { %s } from \"./enum\"", joinImportNames(names)))
+	lines := make([]string, 0, 1+len(structs.typeNames)+len(structs.valueNames))
+	if len(enumImports) > 0 {
+		lines = append(lines, fmt.Sprintf("import { %s } from \"./enum.ts\"", joinImportNames(enumImports)))
 	}
-	structFiles := make([]string, 0, len(structImports))
-	for file := range structImports {
-		structFiles = append(structFiles, file)
-	}
-	slices.Sort(structFiles)
-	for _, file := range structFiles {
-		lines = append(lines, fmt.Sprintf("import { %s } from %q", joinImportNames(structImports[file]), file))
-	}
-	return lines
+	return append(lines, structs.lines()...)
 }
 
 func (g *TsGenerator) tsRpcImportLines(apis []TplApi) []string {
 	enumImports := map[string]struct{}{}
-	structImports := map[string]map[string]struct{}{}
-	addStruct := func(file string, names ...string) {
-		if _, ok := structImports[file]; !ok {
-			structImports[file] = map[string]struct{}{}
-		}
-		for _, name := range names {
-			structImports[file][name] = struct{}{}
-		}
-	}
+	structs := newStructImportGroup()
+
 	visit := func(t TplType) {
-		if t.Kind == TplKindEnum {
-			typeName := PascalCase(t.Name)
-			for _, name := range []string{
-				typeName,
-				"Default" + typeName,
-				"Is" + typeName,
-				"IsAssignable" + typeName,
-				"Normalize" + typeName,
-				"get" + typeName + "ListBody",
-				"set" + typeName + "ListBody",
-			} {
+		typeName := PascalCase(t.Name)
+		switch t.Kind {
+		case TplKindEnum:
+			for _, name := range enumImportNames(typeName) {
 				enumImports[name] = struct{}{}
 			}
-			return
-		}
-		if t.Kind == TplKindStruct {
-			typeName := PascalCase(t.Name)
-			file := "./struct_" + SnakeCase(t.Name)
-			addStruct(file, typeName, "new"+typeName, "read"+typeName, "set"+typeName, "get"+typeName+"ListBody", "set"+typeName+"ListBody")
+		case TplKindStruct:
+			file := structFileName(t.Name)
+			structs.addType(file, typeName)
+			for _, name := range []string{"new" + typeName, "read" + typeName, "set" + typeName, "get" + typeName + "ListBody", "set" + typeName + "ListBody"} {
+				structs.addValue(file, name)
+			}
 		}
 	}
 	for _, api := range apis {
@@ -87,19 +148,12 @@ func (g *TsGenerator) tsRpcImportLines(apis []TplApi) []string {
 		}
 		visit(api.Result)
 	}
-	lines := make([]string, 0, len(structImports)+1)
+
+	lines := make([]string, 0, 1+len(structs.typeNames)+len(structs.valueNames))
 	if len(enumImports) > 0 {
-		lines = append(lines, fmt.Sprintf("import { %s } from \"./enum\"", joinImportNames(enumImports)))
+		lines = append(lines, fmt.Sprintf("import { %s } from \"./enum.ts\"", joinImportNames(enumImports)))
 	}
-	structFiles := make([]string, 0, len(structImports))
-	for file := range structImports {
-		structFiles = append(structFiles, file)
-	}
-	slices.Sort(structFiles)
-	for _, file := range structFiles {
-		lines = append(lines, fmt.Sprintf("import { %s } from %q", joinImportNames(structImports[file]), file))
-	}
-	return lines
+	return append(lines, structs.lines()...)
 }
 
 func joinImportNames(values map[string]struct{}) string {

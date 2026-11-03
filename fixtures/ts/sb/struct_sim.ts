@@ -1,7 +1,8 @@
-import * as rt from "./runtime_core"
-import * as rm from "./runtime_meta"
-import { DefaultItemStatus, DefaultSimOperator, DefaultSimPickPhone, DefaultType, IsAssignableItemStatus, IsAssignableSimOperator, IsAssignableSimPickPhone, IsAssignableType, IsDefaultItemStatus, IsDefaultSimOperator, IsDefaultSimPickPhone, IsDefaultType, IsItemStatus, IsSimOperator, IsSimPickPhone, IsType, ItemStatus, NormalizeItemStatus, NormalizeSimOperator, NormalizeSimPickPhone, NormalizeType, SimOperator, SimPickPhone, Type, getItemStatusListBody, getSimOperatorListBody, getSimPickPhoneListBody, getTypeListBody, setItemStatusListBody, setSimOperatorListBody, setSimPickPhoneListBody, setTypeListBody } from "./enum"
-import { SimInfo, eqSimInfo, getSimInfoListBody, isZeroSimInfo, newSimInfo, readSimInfo, setSimInfo, setSimInfoListBody, validateSimInfo } from "./struct_sim_info"
+import * as rt from "./runtime_core.ts"
+import * as rm from "./runtime_meta.ts"
+import { DefaultItemStatus, DefaultSimOperator, DefaultSimPickPhone, DefaultType, IsAssignableItemStatus, IsAssignableSimOperator, IsAssignableSimPickPhone, IsAssignableType, IsDefaultItemStatus, IsDefaultSimOperator, IsDefaultSimPickPhone, IsDefaultType, IsItemStatus, IsSimOperator, IsSimPickPhone, IsType, ItemStatus, NormalizeItemStatus, NormalizeSimOperator, NormalizeSimPickPhone, NormalizeType, SimOperator, SimPickPhone, Type, getItemStatusListBody, getSimOperatorListBody, getSimPickPhoneListBody, getTypeListBody, setItemStatusListBody, setSimOperatorListBody, setSimPickPhoneListBody, setTypeListBody } from "./enum.ts"
+import type { SimInfo } from "./struct_sim_info.ts"
+import { eqSimInfo, getSimInfoListBody, isZeroSimInfo, newSimInfo, readSimInfo, setSimInfo, setSimInfoListBody, validateSimInfo } from "./struct_sim_info.ts"
 
 export interface Sim extends rt.Serializable, rt.Deserializable {
     // SIM卡ID

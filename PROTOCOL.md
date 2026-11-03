@@ -58,16 +58,22 @@
 一个结构体编码为:
 
 ```text
-header + fixed block + var tail
+header + body
 ```
 
 其中:
 
-- `header`: 逐字段写入 tag bit
-- `fixed block`: 所有“已出现的定宽字段”按 schema 顺序写入
-- `var tail`: 所有“非空变长字段”按 schema 顺序写入
+- `header`: 逐字段写入 tag bit, 定长且可预先算出字节数
+- `body`: 按 **schema 字段顺序** 依次写入每个字段的实际内容
 
 不使用 pointer / offset.
+
+说明: body 是**按 schema 顺序逐字段交错写入**的, 而不是"先集中写定宽字段, 再集中写变长字段".
+也就是说, 给定 header 之后, 解码端只需顺序遍历 schema 字段, 每个字段自己知道自己该读多少字节,
+无需回填和跳转. 这个性质是"不做随机访问"的前提.
+
+例如 schema 为 `{a text, b u32, c text, d u8}` 时, body 顺序是
+`a body -> b body -> c body -> d body`, 其中 `b` 的 4 字节夹在两段 text 之间.
 
 ## 6. 字段分类与 tag 宽度
 
@@ -91,7 +97,7 @@ header + fixed block + var tail
 tag 宽度都是 `1 bit`:
 
 - `0 = 默认值, 不传 body`
-- `1 = 非默认值, 在 fixed block 中传实际值`
+- `1 = 非默认值, body 中按 schema 顺序传实际值`
 
 ### 6.3 `text`
 
@@ -197,26 +203,20 @@ body 形式:
 
 ## 8. Body 编码规则
 
-### 8.1 `fixed block`
+### 8.1 写入顺序
 
-按 schema 顺序写入所有 tag 标记为“有值”的定宽字段:
+body 严格按 schema 字段顺序写入, 每个字段独立判断:
 
-- `i/u/f`
-- `enum`
+- tag 为零值: 不写任何字节
+- tag 为非零值: 立刻写入该字段自己的内容
 
-编码方式继续沿用当前 `sb`:
+定宽字段 (`i/u/f`, `enum`) 与变长字段 (`text`, `bin`, `list`, `struct`) 混排时互不影响:
+一个变长字段结束后紧接着就是下一个字段的内容, 中间没有对齐填充, 也没有区块分隔.
+
+编码方式:
 
 - 小端
-- 固定宽度
-
-### 8.2 `var tail`
-
-按 schema 顺序写入所有非空变长字段:
-
-- `text`
-- `bin`
-- `list`
-- `struct`
+- 定宽类型固定宽度
 
 ### 8.3 `list` 元素编码
 
@@ -472,10 +472,9 @@ header 位流:
 00100000 = 0x20
 ```
 
-body:
+body (按字段顺序, 只有 `name` 非零):
 
-- `fixed block`: 空
-- `var tail`: `03 6C 6F 6C`
+- `name`: `03 6C 6F 6C`
 
 最终 wire:
 
@@ -502,10 +501,9 @@ header 位流:
 10000000 = 0x80
 ```
 
-body:
+body (按字段顺序, 只有 `id` 非零):
 
-- `fixed block`: `07 00 00 00`
-- `var tail`: 空
+- `id`: `07 00 00 00`
 
 最终 wire:
 
@@ -532,10 +530,10 @@ header 位流:
 10100000 = 0xA0
 ```
 
-body:
+body (按字段顺序):
 
-- `fixed block`: `07 00 00 00`
-- `var tail`: `03 6C 6F 6C`
+- `id`: `07 00 00 00`
+- `name`: `03 6C 6F 6C`
 
 最终 wire:
 

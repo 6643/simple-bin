@@ -37,6 +37,10 @@ func (r *resolver) resolve(schema *Schema) (*IRSchema, error) {
 		return nil, err
 	}
 
+	if err := r.checkCodegenNames(structs, enums); err != nil {
+		return nil, err
+	}
+
 	apis, err := r.resolveAPIs(schema.APIs)
 	if err != nil {
 		return nil, err

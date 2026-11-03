@@ -21,10 +21,6 @@ func (g *GoGenerator) listSizeExpr(t TplType, ref string) string {
 	}
 }
 
-func (g *GoGenerator) listGetExpr(t TplType, stateVar string) string {
-	return g.listGetReuseExpr(t, stateVar, "nil")
-}
-
 func (g *GoGenerator) listGetReuseExpr(t TplType, stateVar, dstVar string) string {
 	switch t.Name {
 	case "bool":
@@ -94,35 +90,6 @@ func (g *GoGenerator) bitmapListCallbacks(t TplType) (string, [4]string) {
 			fmt.Sprintf("func(buf *bytes.Buffer) (%s, error) { return %s(buf) }", elemType, getter),
 			fmt.Sprintf("func(buf *bytes.Buffer, item %s) error { return %s(buf, item) }", elemType, setter),
 		}
-	}
-}
-
-func (g *GoGenerator) eqExpr(t TplType, left, right string) string {
-	switch {
-	case t.Kind == TplKindStruct && t.IsList:
-		return fmt.Sprintf("(slices.EqualFunc(%s, %s, Eq%s))", left, right, PascalCase(t.Name))
-	case t.Kind == TplKindStruct:
-		return fmt.Sprintf("(Eq%s(%s, %s))", PascalCase(t.Name), left, right)
-	case t.Kind == TplKindEnum && t.IsList:
-		return fmt.Sprintf("(%s(%s, %s))", g.enumEqListName(PascalCase(t.Name)), left, right)
-	case t.Kind == TplKindEnum:
-		return fmt.Sprintf("(%s(%s, %s))", g.enumEqValueName(PascalCase(t.Name)), left, right)
-	case t.Kind == TplKindBase && t.IsList && t.Name == "bin":
-		return fmt.Sprintf("(eqBinList(%s, %s))", left, right)
-	case t.Kind == TplKindBase && t.IsList && t.Name == "f32":
-		return fmt.Sprintf("(slices.EqualFunc(%s, %s, eqF32))", left, right)
-	case t.Kind == TplKindBase && t.IsList && t.Name == "f64":
-		return fmt.Sprintf("(slices.EqualFunc(%s, %s, eqF64))", left, right)
-	case t.Kind == TplKindBase && t.IsList:
-		return fmt.Sprintf("(slices.Equal(%s, %s))", left, right)
-	case t.Name == "bin":
-		return fmt.Sprintf("(eqBin(%s, %s))", left, right)
-	case t.Name == "f32":
-		return fmt.Sprintf("(eqF32(%s, %s))", left, right)
-	case t.Name == "f64":
-		return fmt.Sprintf("(eqF64(%s, %s))", left, right)
-	default:
-		return fmt.Sprintf("(%s == %s)", left, right)
 	}
 }
 

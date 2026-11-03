@@ -43,16 +43,6 @@ func TestGeneratedDirWriteCreatesDirsAndSkipsUnchangedContent(t *testing.T) {
 		t.Fatalf("expected unchanged file mod time %s, got %s", stableTime, info.ModTime())
 	}
 
-	if err := dir.WriteIfAbsent("nested/file.txt", []byte("beta"), 0644); err != nil {
-		t.Fatalf("write-if-absent existing file failed: %v", err)
-	}
-	content, err = os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read generated file after write-if-absent failed: %v", err)
-	}
-	if string(content) != "alpha" {
-		t.Fatalf("expected existing generated file to stay alpha, got %q", string(content))
-	}
 }
 
 func TestGeneratedDirSyncFingerprintOnlyUpdatesManagedFiles(t *testing.T) {
@@ -63,7 +53,7 @@ func TestGeneratedDirSyncFingerprintOnlyUpdatesManagedFiles(t *testing.T) {
 
 	path := filepath.Join(dir.root, "api.demo.go")
 	initialBody := []byte("package sb\n\nfunc demo() {}\n")
-	if err := dir.SyncFingerprint("api.demo.go", initialBody, 0644); err != nil {
+	if _, err := dir.SyncFingerprint("api.demo.go", initialBody, 0644); err != nil {
 		t.Fatalf("sync fingerprint initial failed: %v", err)
 	}
 
@@ -76,7 +66,7 @@ func TestGeneratedDirSyncFingerprintOnlyUpdatesManagedFiles(t *testing.T) {
 	}
 
 	updatedBody := []byte("package sb\n\nfunc demo() { println(\"updated\") }\n")
-	if err := dir.SyncFingerprint("api.demo.go", updatedBody, 0644); err != nil {
+	if _, err := dir.SyncFingerprint("api.demo.go", updatedBody, 0644); err != nil {
 		t.Fatalf("sync fingerprint update failed: %v", err)
 	}
 
@@ -94,8 +84,12 @@ func TestGeneratedDirSyncFingerprintOnlyUpdatesManagedFiles(t *testing.T) {
 		t.Fatalf("write manual edit failed: %v", err)
 	}
 
-	if err := dir.SyncFingerprint("api.demo.go", []byte("package sb\n\nfunc demo() { println(\"v3\") }\n"), 0644); err != nil {
+	skipped, err := dir.SyncFingerprint("api.demo.go", []byte("package sb\n\nfunc demo() { println(\"v3\") }\n"), 0644)
+	if err != nil {
 		t.Fatalf("sync fingerprint after manual edit failed: %v", err)
+	}
+	if !skipped {
+		t.Fatalf("expected manual edit to be reported as skipped")
 	}
 
 	finalContent, err := os.ReadFile(path)

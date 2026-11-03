@@ -75,45 +75,45 @@ func TestTsGeneratorWritesSchemaFile(t *testing.T) {
 	baseText := mustReadFile(t, filepath.Join(sbDir, "runtime_base.ts"))
 	assertContains(t, baseText, "export interface Buffer")
 	assertContains(t, baseText, "export const Buffer = _BufferCtor as unknown as BufferCtor;")
-	assertNotContains(t, baseText, "export * from \"./runtime_buffer\"")
-	assertNotContains(t, baseText, "export * from \"./runtime_scalar\"")
+	assertNotContains(t, baseText, "export * from \"./runtime_buffer.ts\"")
+	assertNotContains(t, baseText, "export * from \"./runtime_scalar.ts\"")
 
 	headerText := mustReadFile(t, filepath.Join(sbDir, "runtime_header.ts"))
 	assertContains(t, headerText, "export const writeHeader")
 	assertContains(t, headerText, "export const encodeBitmap")
-	assertNotContains(t, headerText, "export * from \"./runtime_bitmap\"")
-	assertNotContains(t, headerText, "export * from \"./runtime_state_header\"")
+	assertNotContains(t, headerText, "export * from \"./runtime_bitmap.ts\"")
+	assertNotContains(t, headerText, "export * from \"./runtime_state_header.ts\"")
 
 	textRuntimeText := mustReadFile(t, filepath.Join(sbDir, "runtime_text.ts"))
 	assertContains(t, textRuntimeText, "export const textState")
 	assertContains(t, textRuntimeText, "export const getText")
-	assertNotContains(t, textRuntimeText, "export * from \"./runtime_text_utf8\"")
-	assertNotContains(t, textRuntimeText, "export * from \"./runtime_text_io\"")
+	assertNotContains(t, textRuntimeText, "export * from \"./runtime_text_utf8.ts\"")
+	assertNotContains(t, textRuntimeText, "export * from \"./runtime_text_io.ts\"")
 
 	binRuntimeText := mustReadFile(t, filepath.Join(sbDir, "runtime_bin.ts"))
 	assertContains(t, binRuntimeText, "export const getBinLength")
 	assertContains(t, binRuntimeText, "export const setBin")
-	assertNotContains(t, binRuntimeText, "export * from \"./runtime_bin_state\"")
-	assertNotContains(t, binRuntimeText, "export * from \"./runtime_bin_io\"")
+	assertNotContains(t, binRuntimeText, "export * from \"./runtime_bin_state.ts\"")
+	assertNotContains(t, binRuntimeText, "export * from \"./runtime_bin_io.ts\"")
 
 	listRuntimeText := mustReadFile(t, filepath.Join(sbDir, "runtime_list.ts"))
 	assertContains(t, listRuntimeText, "export const getDefaultList")
 	assertContains(t, listRuntimeText, "export const getTextList")
-	assertNotContains(t, listRuntimeText, "export * from \"./runtime_bitmap_list\"")
-	assertNotContains(t, listRuntimeText, "export * from \"./runtime_item_list\"")
+	assertNotContains(t, listRuntimeText, "export * from \"./runtime_bitmap_list.ts\"")
+	assertNotContains(t, listRuntimeText, "export * from \"./runtime_item_list.ts\"")
 
 	enumRuntimeText := mustReadFile(t, filepath.Join(sbDir, "runtime_enum.ts"))
 	assertContains(t, enumRuntimeText, "export interface EnumMeta<T extends number>")
 	assertContains(t, enumRuntimeText, "export const getEnumList")
-	assertNotContains(t, enumRuntimeText, "export * from \"./runtime_enum\"")
+	assertNotContains(t, enumRuntimeText, "export * from \"./runtime_enum.ts\"")
 
 	structRuntimeText := mustReadFile(t, filepath.Join(sbDir, "runtime_struct.ts"))
 	assertContains(t, structRuntimeText, "export interface StructMeta<T>")
 	assertContains(t, structRuntimeText, "export const setStruct")
 	assertContains(t, structRuntimeText, "export const boolField")
 	assertContains(t, structRuntimeText, "export const defaultListField")
-	assertNotContains(t, structRuntimeText, "export * from \"./runtime_struct_core\"")
-	assertNotContains(t, structRuntimeText, "export * from \"./runtime_struct_field\"")
+	assertNotContains(t, structRuntimeText, "export * from \"./runtime_struct_core.ts\"")
+	assertNotContains(t, structRuntimeText, "export * from \"./runtime_struct_field.ts\"")
 
 	assertRuntimeContractFilesExactly(t, sbDir, []string{
 		"type.ts",
@@ -137,16 +137,16 @@ func TestTsGeneratorWritesSchemaFile(t *testing.T) {
 
 	typeText := mustReadFile(t, filepath.Join(sbDir, "type.ts"))
 	assertReExportOnly(t, typeText)
-	assertContains(t, typeText, "export * from \"./runtime_core\"")
-	assertContains(t, typeText, "export * from \"./runtime_meta\"")
+	assertContains(t, typeText, "export * from \"./runtime_core.ts\"")
+	assertContains(t, typeText, "export * from \"./runtime_meta.ts\"")
 
 	coreText := mustReadFile(t, filepath.Join(sbDir, "runtime_core.ts"))
 	assertReExportOnly(t, coreText)
-	assertContains(t, coreText, "export * from \"./runtime_base\"")
-	assertContains(t, coreText, "export * from \"./runtime_header\"")
-	assertContains(t, coreText, "export * from \"./runtime_text\"")
-	assertContains(t, coreText, "export * from \"./runtime_bin\"")
-	assertContains(t, coreText, "export * from \"./runtime_list\"")
+	assertContains(t, coreText, "export * from \"./runtime_base.ts\"")
+	assertContains(t, coreText, "export * from \"./runtime_header.ts\"")
+	assertContains(t, coreText, "export * from \"./runtime_text.ts\"")
+	assertContains(t, coreText, "export * from \"./runtime_bin.ts\"")
+	assertContains(t, coreText, "export * from \"./runtime_list.ts\"")
 	assertNoFineGrainedRuntimeRefs(t, typeText, []string{
 		"./runtime_buffer",
 		"./runtime_header_codec",
@@ -164,8 +164,8 @@ func TestTsGeneratorWritesSchemaFile(t *testing.T) {
 
 	metaText := mustReadFile(t, filepath.Join(sbDir, "runtime_meta.ts"))
 	assertReExportOnly(t, metaText)
-	assertContains(t, metaText, "export * from \"./runtime_enum\"")
-	assertContains(t, metaText, "export * from \"./runtime_struct\"")
+	assertContains(t, metaText, "export * from \"./runtime_enum.ts\"")
+	assertContains(t, metaText, "export * from \"./runtime_struct.ts\"")
 	assertNotContains(t, metaText, "export interface EnumMeta<T extends number>")
 	assertNotContains(t, metaText, "export interface StructMeta<T>")
 	assertNotContains(t, metaText, "export const setStruct")
@@ -178,19 +178,30 @@ func TestTsGeneratorWritesSchemaFile(t *testing.T) {
 	})
 
 	enumText := mustReadFile(t, filepath.Join(sbDir, "enum.ts"))
-	assertNotContains(t, enumText, "from \"./type\"")
-	assertContains(t, enumText, "from \"./runtime_core\"")
-	assertContains(t, enumText, "from \"./runtime_meta\"")
+	assertNotContains(t, enumText, "from \"./type.ts\"")
+	assertContains(t, enumText, "from \"./runtime_core.ts\"")
+	assertContains(t, enumText, "from \"./runtime_meta.ts\"")
+	assertNotContains(t, enumText, "export enum ")
+	assertContains(t, enumText, "export const SimOperator = {")
+
+	enumSmokeText := mustReadFile(t, filepath.Join(sbDir, "enum_smoke.test.ts"))
+	assertContains(t, enumSmokeText, "from \"node:test\"")
+	assertNotContains(t, enumSmokeText, "bun:test")
+	// sim_operator 占用了 2/3, 第一个未占用 id 是 0, 反向用例必须用它而不是写死 255.
+	assertContains(t, enumSmokeText, "_.IsSimOperator(0 as any), false")
 
 	structText := mustReadFile(t, filepath.Join(sbDir, "struct_sim.ts"))
-	assertNotContains(t, structText, "from \"./type\"")
-	assertContains(t, structText, "from \"./runtime_core\"")
-	assertContains(t, structText, "from \"./runtime_meta\"")
+	assertNotContains(t, structText, "from \"./type.ts\"")
+	assertContains(t, structText, "from \"./runtime_core.ts\"")
+	assertContains(t, structText, "from \"./runtime_meta.ts\"")
+	// struct 类型是 interface, node 只能类型剥离, 因此必须用 import type 引入.
+	assertContains(t, structText, "import type { SimInfo } from \"./struct_sim_info.ts\"")
+	assertNotContains(t, structText, "import { SimInfo,")
 
 	rpcText := mustReadFile(t, filepath.Join(sbDir, "rpc.ts"))
-	assertNotContains(t, rpcText, "from \"./type\"")
-	assertContains(t, rpcText, "from \"./runtime_core\"")
-	assertNotContains(t, rpcText, "from \"./runtime_meta\"")
+	assertNotContains(t, rpcText, "from \"./type.ts\"")
+	assertContains(t, rpcText, "from \"./runtime_core.ts\"")
+	assertNotContains(t, rpcText, "from \"./runtime_meta.ts\"")
 }
 
 func TestTsGeneratorRemovesStaleManagedSchemaFiles(t *testing.T) {
@@ -234,8 +245,8 @@ func TestTsGeneratorRemovesStaleManagedSchemaFiles(t *testing.T) {
 	assertFileExists(t, filepath.Join(sbDir, "struct_order.ts"))
 	assertFileExists(t, manualTest)
 	indexText := mustReadFile(t, filepath.Join(sbDir, "_.ts"))
-	assertContains(t, indexText, "export * from \"./struct_order\"")
-	assertNotContains(t, indexText, "export * from \"./struct_user\"")
+	assertContains(t, indexText, "export * from \"./struct_order.ts\"")
+	assertNotContains(t, indexText, "export * from \"./struct_user.ts\"")
 }
 
 func assertRuntimeContractFilesExactly(t *testing.T, dir string, want []string) {

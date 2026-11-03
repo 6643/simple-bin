@@ -46,10 +46,15 @@ func (g *GoGenerator) renderAPIHTTPHelpers(w *sourceWriter) {
 	w.Line("\treturn bytes.NewBuffer(body), true")
 	w.Line("}")
 	w.Blank()
+	// 先设 Content-Length 再 Write: 一旦 Write 开始写 header, 后续 Header().Set 和 WriteHeader 都是空操作.
 	w.Line("func sendResponse(w http.ResponseWriter, body []byte) {")
 	w.Line("\tif w.Header().Get(\"Content-Type\") == \"\" {")
 	w.Line("\t\tw.Header().Set(\"Content-Type\", \"application/octet-stream\")")
 	w.Line("\t}")
-	w.Line("\tif _, err := w.Write(body); err != nil { w.WriteHeader(http.StatusInternalServerError); return }")
+	w.Line("\tw.Header().Set(\"Content-Length\", strconv.Itoa(len(body)))")
+	w.Line("\tif _, err := w.Write(body); err != nil {")
+	w.Line("\t\t// 响应已开始写就, 这里只能记日志; 不调用 WriteHeader, 那是空操作.")
+	w.Line("\t\tlog.Printf(\"sendResponse write: %v\", err)")
+	w.Line("\t}")
 	w.Line("}")
 }

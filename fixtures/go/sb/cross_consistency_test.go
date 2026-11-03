@@ -55,8 +55,9 @@ func TestCrossLanguageWireRejectsMalformedInputs(t *testing.T) {
 
 func runCrossLanguageWireConsistency(t *testing.T, cases []crossWireCase) {
 	t.Helper()
-	if _, err := exec.LookPath("bun"); err != nil {
-		t.Skip("bun not found in PATH")
+	nodePath, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not found in PATH")
 	}
 	inputs := make([]crossWireInput, 0, len(cases))
 	expected := make(map[string]string, len(cases))
@@ -88,26 +89,30 @@ func runCrossLanguageWireConsistency(t *testing.T, cases []crossWireCase) {
 		t.Fatalf("resolve repo root failed: %v", err)
 	}
 
-	cmd := exec.Command("bun", "fixtures/ts/sb/cross_consistency.ts", inputPath)
+	cmd := exec.Command(nodePath, "fixtures/ts/sb/cross_consistency.ts", inputPath)
 	cmd.Dir = repoRoot
-	output, err := cmd.CombinedOutput()
+	output, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("bun cross consistency failed: %v\n%s", err, string(output))
+		stderr := ""
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			stderr = string(exitErr.Stderr)
+		}
+		t.Fatalf("node cross consistency failed: %v\n%s", err, stderr)
 	}
 
 	var results []crossWireOutput
 	if err := json.Unmarshal(output, &results); err != nil {
-		t.Fatalf("parse bun result failed: %v\n%s", err, string(output))
+		t.Fatalf("parse node result failed: %v\n%s", err, string(output))
 	}
 	if len(results) != len(expected) {
-		t.Fatalf("bun result count mismatch: got %d want %d", len(results), len(expected))
+		t.Fatalf("node result count mismatch: got %d want %d", len(results), len(expected))
 	}
 
 	seen := make(map[string]bool, len(results))
 	for _, result := range results {
 		want, ok := expected[result.Name]
 		if !ok {
-			t.Fatalf("unexpected bun case: %s", result.Name)
+			t.Fatalf("unexpected node case: %s", result.Name)
 		}
 		seen[result.Name] = true
 		if result.Hex != want {
@@ -116,15 +121,16 @@ func runCrossLanguageWireConsistency(t *testing.T, cases []crossWireCase) {
 	}
 	for name := range expected {
 		if !seen[name] {
-			t.Fatalf("bun result missing case: %s", name)
+			t.Fatalf("node result missing case: %s", name)
 		}
 	}
 }
 
 func runCrossLanguageWireRejects(t *testing.T, cases []crossWireRejectCase) {
 	t.Helper()
-	if _, err := exec.LookPath("bun"); err != nil {
-		t.Skip("bun not found in PATH")
+	nodePath, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not found in PATH")
 	}
 	repoRoot, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	if err != nil {
@@ -150,14 +156,17 @@ func runCrossLanguageWireRejects(t *testing.T, cases []crossWireRejectCase) {
 				t.Fatalf("write reject case failed: %v", err)
 			}
 
-			cmd := exec.Command("bun", "fixtures/ts/sb/cross_consistency.ts", inputPath)
+			cmd := exec.Command(nodePath, "fixtures/ts/sb/cross_consistency.ts", inputPath)
 			cmd.Dir = repoRoot
-			output, err := cmd.CombinedOutput()
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			output, err := cmd.Output()
+			combined := string(output) + stderr.String()
 			if err == nil {
-				t.Fatalf("bun cross consistency should reject malformed wire, output=%s", string(output))
+				t.Fatalf("node cross consistency should reject malformed wire, output=%s", combined)
 			}
-			if !strings.Contains(string(output), tc.wantContains) {
-				t.Fatalf("bun error mismatch:\nwant substring: %q\noutput:\n%s", tc.wantContains, string(output))
+			if !strings.Contains(combined, tc.wantContains) {
+				t.Fatalf("node error mismatch:\nwant substring: %q\noutput:\n%s", tc.wantContains, combined)
 			}
 		})
 	}

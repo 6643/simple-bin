@@ -17,25 +17,81 @@ func (g *GoGenerator) Generate(schema *TplSchema) error {
 	if err := removeStaleGoAPIFiles(targetDir, schema.Apis); err != nil {
 		return err
 	}
-	if err := dir.Write("runtime.go", []byte(renderGoRuntimeSource()), 0644); err != nil {
+
+	files, err := g.renderGoFiles(schema)
+	if err != nil {
 		return err
 	}
-	if err := dir.Write("schema.gen.go", []byte(g.renderSchemaFile(schema)), 0644); err != nil {
+	// 先把整包源码做类型检查, 再落盘: 生成期的名字冲突必须在这里暴露,
+	// 而不是留给使用方的 `go build`.
+	if err := validateGoPackage(generatedFileMap(files)); err != nil {
 		return err
 	}
-	if len(schema.Apis) == 0 {
-		return nil
-	}
-	for _, api := range schema.Apis {
-		filename := "api." + api.Name + ".go"
-		if err := dir.SyncFingerprint(filename, g.renderAPIStub(api), 0644); err != nil {
+
+	for _, file := range files {
+		if isAPIStubFile(file.RelativePath) {
+			skipped, err := dir.SyncFingerprint(file.RelativePath, file.Data, file.Perm)
+			if err != nil {
+				return err
+			}
+			if skipped {
+				g.Config.warnf("跳过未覆盖的 stub %s: 文件已被手动修改, 生成内容与磁盘不一致", file.RelativePath)
+			}
+			continue
+		}
+		if err := dir.Write(file.RelativePath, file.Data, file.Perm); err != nil {
 			return err
 		}
 	}
-	return dir.WriteAll(
-		generatedFile{RelativePath: "api._.go", Data: []byte(g.renderAPIFile(schema.Apis)), Perm: 0644},
-		generatedFile{RelativePath: "rpc.go", Data: []byte(g.renderRPCFile(schema.Apis)), Perm: 0644},
-	)
+	return nil
+}
+
+// isAPIStubFile 判断是否为"用户可编辑"的 API stub 文件.
+// 这类文件带指纹保护, 用户改过内容后生成器不再覆盖.
+func isAPIStubFile(name string) bool {
+	return len(name) > 4 && name[:4] == "api." && name != "api._.go"
+}
+
+// goSourceDraft 是尚未规范化与落盘的 Go 源码草稿.
+type goSourceDraft struct {
+	name string
+	body string
+}
+
+// renderGoFiles 渲染并规范化所有 Go 产物, 返回待落盘文件列表.
+func (g *GoGenerator) renderGoFiles(schema *TplSchema) ([]generatedFile, error) {
+	drafts := []goSourceDraft{
+		{name: "runtime.go", body: renderGoRuntimeSource()},
+		{name: "schema.gen.go", body: g.renderSchemaFile(schema)},
+	}
+	if len(schema.Apis) > 0 {
+		for _, api := range schema.Apis {
+			drafts = append(drafts, goSourceDraft{name: "api." + api.Name + ".go", body: string(g.renderAPIStub(api))})
+		}
+		drafts = append(drafts,
+			goSourceDraft{name: "api._.go", body: g.renderAPIFile(schema.Apis)},
+			goSourceDraft{name: "rpc.go", body: g.renderRPCFile(schema.Apis)},
+		)
+	}
+
+	files := make([]generatedFile, 0, len(drafts))
+	for _, draft := range drafts {
+		final, err := finalizeGoSource(draft.name, []byte(draft.body))
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, generatedFile{RelativePath: draft.name, Data: final, Perm: 0644})
+	}
+	return files, nil
+}
+
+// generatedFileMap 把文件列表转成 name -> content 视图, 供类型检查使用.
+func generatedFileMap(files []generatedFile) map[string][]byte {
+	out := make(map[string][]byte, len(files))
+	for _, file := range files {
+		out[file.RelativePath] = file.Data
+	}
+	return out
 }
 
 func removeStaleGoAPIFiles(targetDir string, apis []TplApi) error {

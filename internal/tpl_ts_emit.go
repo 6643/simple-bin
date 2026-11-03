@@ -19,38 +19,48 @@ func (g *TsGenerator) Generate(schema *TplSchema) error {
 		return err
 	}
 
-	files := g.tsGeneratedFiles(schema)
-	if len(schema.Enums) > 0 {
-		files = append(files, generatedFile{RelativePath: "enum_smoke.test.ts", Data: []byte(g.renderEnumSmokeTest(schema.Enums)), Perm: 0644})
+	files := g.renderTsFiles(schema)
+	// 和 Go 侧一致: 先把整包做一次导出面检查, 再落盘.
+	if err := validateTsPackage(files); err != nil {
+		return err
 	}
 	if err := removeLegacyTSRuntimeFiles(targetDir, tsAllowedRuntimeFiles(files)); err != nil {
 		return err
 	}
-	if err := dir.WriteAll(files...); err != nil {
-		return err
+	return dir.WriteAll(files...)
+}
+
+// renderTsFiles 渲染全部 TS 产物, 不落盘.
+func (g *TsGenerator) renderTsFiles(schema *TplSchema) []generatedFile {
+	files := g.tsGeneratedFiles(schema)
+	if len(schema.Enums) > 0 {
+		files = append(files, generatedFile{RelativePath: "enum_smoke.test.ts", Data: []byte(g.renderEnumSmokeTest(schema.Enums)), Perm: 0644})
 	}
 
 	structFiles := make([]string, 0, len(schema.Structs))
+	// 不同 struct 名经 SnakeCase 归一化后可能生成同一个文件名 (如 `fooBar` 与 `foo_bar`),
+	// 这里去重, 避免 index 里出现重复 re-export.
+	seenStructFiles := make(map[string]struct{}, len(schema.Structs))
 	for _, st := range schema.Structs {
 		filename := "struct_" + SnakeCase(st.Name) + ".ts"
-		structFiles = append(structFiles, strings.TrimSuffix(filename, ".ts"))
-		if err := dir.Write(filename, []byte(g.renderStructFile(st)), 0644); err != nil {
-			return err
+		if _, ok := seenStructFiles[filename]; ok {
+			continue
 		}
+		seenStructFiles[filename] = struct{}{}
+		structFiles = append(structFiles, strings.TrimSuffix(filename, ".ts"))
+		files = append(files, generatedFile{RelativePath: filename, Data: []byte(g.renderStructFile(st)), Perm: 0644})
 	}
 
 	allFiles := append([]string{"enum"}, structFiles...)
-	if err := dir.Write("_.ts", []byte(g.renderIndexFile(allFiles)), 0644); err != nil {
-		return err
-	}
+	files = append(files, generatedFile{RelativePath: "_.ts", Data: []byte(g.renderIndexFile(allFiles)), Perm: 0644})
 
-	if len(schema.Apis) == 0 {
-		return nil
+	if len(schema.Apis) > 0 {
+		files = append(files,
+			generatedFile{RelativePath: "rpc.ts", Data: []byte(g.renderRPCFile(schema.Apis)), Perm: 0644},
+			generatedFile{RelativePath: "rpc_smoke.test.ts", Data: []byte(g.renderSmokeTest(schema.Apis)), Perm: 0644},
+		)
 	}
-	return dir.WriteAll(
-		generatedFile{RelativePath: "rpc.ts", Data: []byte(g.renderRPCFile(schema.Apis)), Perm: 0644},
-		generatedFile{RelativePath: "rpc_smoke.test.ts", Data: []byte(g.renderSmokeTest(schema.Apis)), Perm: 0644},
-	)
+	return files
 }
 
 func (g *TsGenerator) removeLegacyAPIWrapperStructFiles(targetDir string) error {
@@ -151,19 +161,20 @@ func tsAllowedRuntimeFiles(files []generatedFile) map[string]struct{} {
 	return allowed
 }
 
+// removeLegacyTSRuntimeFiles 删除早期版本生成、当前版本不再产出的 runtime 分片.
+// 只删"我们曾经生成过的名字": 生成目录里可能同时放着用户手写的 `runtime_*.ts`,
+// 按 glob 一律删会误删用户文件.
 func removeLegacyTSRuntimeFiles(targetDir string, allowed map[string]struct{}) error {
-	matches, err := filepath.Glob(filepath.Join(targetDir, "runtime_*.ts"))
-	if err != nil {
-		return err
-	}
-	for _, match := range matches {
-		name := filepath.Base(match)
-		if strings.HasSuffix(name, ".test.ts") {
-			continue
-		}
+	for _, name := range []string{
+		"runtime_buffer.ts", "runtime_scalar.ts", "runtime_bitmap.ts",
+		"runtime_state_header.ts", "runtime_text_utf8.ts", "runtime_text_io.ts",
+		"runtime_bin_state.ts", "runtime_bin_io.ts", "runtime_bitmap_list.ts",
+		"runtime_items.ts", "runtime_value.ts",
+	} {
 		if _, ok := allowed[name]; ok {
 			continue
 		}
+		match := filepath.Join(targetDir, name)
 		if err := os.Remove(match); err != nil && !os.IsNotExist(err) {
 			return err
 		}

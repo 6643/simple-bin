@@ -37,7 +37,9 @@
 - TypeScript runtime: `fixtures/ts/sb/type.ts`
 - Go 生成器: `internal/tpl_go_*.go`
 - Go runtime 模板: `internal/tpl_go_runtime_*.go.txt`
+- Go 产物后处理: `internal/go_source.go`, `internal/go_typecheck.go`
 - TypeScript 生成器: `internal/tpl_ts_*.go`
+- 语义层校验: `internal/semantic_*.go`
 - 文档生成器: `internal/tpl_doc_*.go`
 
 ## 3. 生成链路
@@ -64,22 +66,53 @@ go run . -go ./out/go -ts ./out/ts -tag bson,json ./demo/all_rules.sb
 
 ### 4.2 TypeScript
 
-- `bun test fixtures/ts/sb`
+- `node --test fixtures/ts/sb`
+- 类型检查 (需本地有 `@types/node`): `tsc --noEmit --strict --allowImportingTsExtensions --target es2022 --module esnext --moduleResolution bundler --types node fixtures/ts/sb/*.ts`
+
+说明:
+
+- TS 产物直接由 `node` 的类型剥离运行, 不使用 bundler, 也不依赖 `bun`.
+- 因此所有生成物的相对 import 必须带显式 `.ts` 后缀; 只作为类型的 `interface` 必须用 `import type` 引入.
+- `--module nodenext` 不适用: `fixtures/ts/sb` 没有 `package.json`, tsc 会将其判为 CommonJS, 从而拒绝 `import.meta` 与顶层 `await`.
 
 ### 4.3 关键回归
 
 - `fixtures/go/sb/runtime_test.go`: Go runtime 协议细节与 canonical 规则
 - `fixtures/go/sb/cross_consistency_test.go`: Go 端双端一致性回归
+- `fixtures/go/sb/fuzz_test.go`: header / text / struct 解码的 fuzz 兜底, 保证任意输入不 panic
 - `fixtures/ts/sb/runtime.test.ts`: TS runtime 协议细节与 canonical 规则
 - `fixtures/ts/sb/cross_consistency.test.ts`: TS 侧驱动的双端一致性回归
+- `internal/fixture_sync_test.go`: 校验仓库内 fixture 产物与生成器输出逐字节一致
+- `internal/ts_typecheck_test.go`: 校验 TS 导出面唯一、import 目标存在且带 `.ts` 后缀
 
-## 5. 文档边界
+fuzz 入口:
+
+```bash
+go test ./fixtures/go/sb -run XXX -fuzz FuzzGetSim -fuzztime 30s
+```
+
+## 5. 生成期校验
+
+生成器不做"拼字符串直接落盘", 而是先把整包源码当作真实程序校验一遍:
+
+1. `internal/go_source.go`: 剥除历史 compile hack, 按实际使用裁剪 import, `gofmt` 格式化.
+2. `internal/go_typecheck.go`: 用 `go/types` 对整包做类型检查, 名字冲突在生成期报错.
+3. `internal/semantic_codegen_names.go` / `semantic_cycles.go`: 在语义阶段拦住
+   `PascalCase` / `SnakeCase` 归一后的重名, 以及与 runtime 符号的撞名, 并拒绝结构体字段引用环.
+
+结构体字段引用环必须拒绝, 因为它同时会触发三种问题:
+
+- Go 侧生成物包级初始化 `initialization cycle`;
+- TS 侧生成物循环 import 导致运行期 TDZ;
+- 协议本身没有嵌套深度上限, 恶意深嵌套会打爆解码端栈.
+
+## 6. 文档边界
 
 - [PROTOCOL.md](PROTOCOL.md) 只描述协议规则和规范编码要求.
 - 本文档只描述当前仓库中的实现映射、目录落点和验证入口.
 - 当目录结构、测试入口、生成命令变化时, 优先更新本文档.
 
-## 6. 语法真相源
+## 7. 语法真相源
 
 - `grammar.peg` 仅作设计参考, 不参与当前解析实现.
 - 当前语法真相源是:

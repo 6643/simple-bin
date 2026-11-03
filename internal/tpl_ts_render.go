@@ -7,18 +7,19 @@ import (
 
 func (g *TsGenerator) renderEnumFile(enums []TplEnum) string {
 	var w sourceWriter
-	w.Line("import * as rt from \"./runtime_core\"")
-	w.Line("import * as rm from \"./runtime_meta\"")
+	w.Line("import * as rt from \"./runtime_core.ts\"")
+	w.Line("import * as rm from \"./runtime_meta.ts\"")
 	w.Blank()
 	for _, enum := range enums {
 		enumName := PascalCase(enum.Name)
 		w.WriteLineComment("// ", enum.Note)
-		w.Linef("export enum %s {", enumName)
+		w.Linef("export const %s = {", enumName)
 		for _, child := range enum.Children {
 			w.WriteLineComment("    // ", child.Note)
-			w.Linef("    %s = %d,", PascalCase(child.Name), child.ID)
+			w.Linef("    %s: %d,", PascalCase(child.Name), child.ID)
 		}
-		w.Line("}")
+		w.Line("} as const;")
+		w.Linef("export type %s = (typeof %s)[keyof typeof %s];", enumName, enumName, enumName)
 		w.Blank()
 		w.Linef("const %sMeta = rm.defineEnum<%s>(%s.%s, [", CamelCase(enum.Name), enumName, enumName, PascalCase(enum.Children[0].Name))
 		for _, child := range enum.Children {
@@ -44,9 +45,9 @@ func (g *TsGenerator) renderEnumFile(enums []TplEnum) string {
 
 func (g *TsGenerator) renderIndexFile(files []string) string {
 	var w sourceWriter
-	w.Line("export * from \"./type\"")
+	w.Line("export * from \"./type.ts\"")
 	for _, file := range files {
-		w.Linef("export * from \"./%s\"", file)
+		w.Linef("export * from \"./%s.ts\"", file)
 	}
 	return w.String()
 }
@@ -63,11 +64,27 @@ func (g *TsGenerator) structHeaderWidthsLiteral(st TplStruct) string {
 	return "[" + strings.Join(parts, ", ") + "] as const"
 }
 
+// firstUnusedEnumID 返回枚举值域中第一个未被占用的 id, 用于生成反向校验断言.
+// 枚举 id 是 uint8, 因此当 256 个 id 全被占用时返回 false.
+func firstUnusedEnumID(enum TplEnum) (uint8, bool) {
+	var used [256]bool
+	for _, child := range enum.Children {
+		used[child.ID] = true
+	}
+	for id := 0; id < 256; id++ {
+		if !used[id] {
+			return uint8(id), true
+		}
+	}
+	return 0, false
+}
+
 func (g *TsGenerator) renderEnumSmokeTest(enums []TplEnum) string {
 	var w sourceWriter
-	w.Line("import { describe, expect, test } from \"bun:test\";")
+	w.Line("import { describe, test } from \"node:test\";")
+	w.Line("import assert from \"node:assert/strict\";")
 	w.Blank()
-	w.Line("import * as _ from \"./_\";")
+	w.Line("import * as _ from \"./_.ts\";")
 	w.Blank()
 	w.Line("describe(\"enum smoke\", () => {")
 	for _, enum := range enums {
@@ -78,9 +95,11 @@ func (g *TsGenerator) renderEnumSmokeTest(enums []TplEnum) string {
 		last := PascalCase(enum.Children[len(enum.Children)-1].Name)
 		enumName := PascalCase(enum.Name)
 		w.Linef("    test(\"%s validator accepts generated values\", () => {", enumName)
-		w.Linef("        expect(_.Is%s(_.%s.%s)).toBe(true);", enumName, enumName, first)
-		w.Linef("        expect(_.Is%s(_.%s.%s)).toBe(true);", enumName, enumName, last)
-		w.Linef("        expect(_.Is%s(255 as any)).toBe(false);", enumName)
+		w.Linef("        assert.equal(_.Is%s(_.%s.%s), true);", enumName, enumName, first)
+		w.Linef("        assert.equal(_.Is%s(_.%s.%s), true);", enumName, enumName, last)
+		if rejected, ok := firstUnusedEnumID(enum); ok {
+			w.Linef("        assert.equal(_.Is%s(%d as any), false);", enumName, rejected)
+		}
 		w.Line("    });")
 	}
 	w.Line("});")

@@ -1,2 +1,2 @@
-export * from "./runtime_enum"
-export * from "./runtime_struct"
+export * from "./runtime_enum.ts"
+export * from "./runtime_struct.ts"

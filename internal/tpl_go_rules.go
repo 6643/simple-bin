@@ -12,22 +12,6 @@ func (g *GoGenerator) getGoLogicType(t TplType) string {
 	return g.getGoType(t)
 }
 
-func (g *GoGenerator) getGoRpcType(t TplType) string {
-	if t.Name == "nil" {
-		return ""
-	}
-	if t.IsList {
-		return PascalCase(t.Name) + "List"
-	}
-	if t.Kind == TplKindBase {
-		return PascalCase(t.Name)
-	}
-	if t.Kind == TplKindEnum {
-		return "U8"
-	}
-	return PascalCase(t.Name)
-}
-
 func (g *GoGenerator) getGoType(t TplType) string {
 	if t.Name == "nil" {
 		return ""

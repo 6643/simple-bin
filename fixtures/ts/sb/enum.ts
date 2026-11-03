@@ -1,12 +1,13 @@
-import * as rt from "./runtime_core"
-import * as rm from "./runtime_meta"
+import * as rt from "./runtime_core.ts"
+import * as rm from "./runtime_meta.ts"
 
 // 账户状态
-export enum AccountStatus {
-    Offline = 0,
-    Online = 1,
-    Deleted = 2,
-}
+export const AccountStatus = {
+    Offline: 0,
+    Online: 1,
+    Deleted: 2,
+} as const;
+export type AccountStatus = (typeof AccountStatus)[keyof typeof AccountStatus];
 
 const accountStatusMeta = rm.defineEnum<AccountStatus>(AccountStatus.Offline, [
     AccountStatus.Offline,
@@ -27,10 +28,11 @@ export const getAccountStatusListBody = (buf: rt.Buffer, state: number): [Accoun
 export const setAccountStatusListBody = (buf: rt.Buffer, state: number, v: AccountStatus[]): rt.Err => rm.setEnumList(accountStatusMeta, buf, state, v);
 
 // 类型
-export enum Type {
-    Sim = 0,
-    Recharge = 1,
-}
+export const Type = {
+    Sim: 0,
+    Recharge: 1,
+} as const;
+export type Type = (typeof Type)[keyof typeof Type];
 
 const typeMeta = rm.defineEnum<Type>(Type.Sim, [
     Type.Sim,
@@ -50,17 +52,18 @@ export const getTypeListBody = (buf: rt.Buffer, state: number): [Type[], rt.Err]
 export const setTypeListBody = (buf: rt.Buffer, state: number, v: Type[]): rt.Err => rm.setEnumList(typeMeta, buf, state, v);
 
 // 错误码
-export enum Status {
-    Ok = 0,
-    Err = 1,
-    Two = 2,
-    Three = 3,
-    Four = 4,
-    Five = 5,
-    Six = 6,
-    Seven = 7,
-    One = 11,
-}
+export const Status = {
+    Ok: 0,
+    Err: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    Five: 5,
+    Six: 6,
+    Seven: 7,
+    One: 11,
+} as const;
+export type Status = (typeof Status)[keyof typeof Status];
 
 const statusMeta = rm.defineEnum<Status>(Status.Ok, [
     Status.Ok,
@@ -87,16 +90,17 @@ export const getStatusListBody = (buf: rt.Buffer, state: number): [Status[], rt.
 export const setStatusListBody = (buf: rt.Buffer, state: number, v: Status[]): rt.Err => rm.setEnumList(statusMeta, buf, state, v);
 
 // 状态A
-export enum StatusA {
-    Ok = 0,
-    One = 1,
-    Two = 2,
-    Three = 3,
-    Four = 4,
-    Five = 5,
-    Six = 6,
-    Seven = 7,
-}
+export const StatusA = {
+    Ok: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    Five: 5,
+    Six: 6,
+    Seven: 7,
+} as const;
+export type StatusA = (typeof StatusA)[keyof typeof StatusA];
 
 const statusAMeta = rm.defineEnum<StatusA>(StatusA.Ok, [
     StatusA.Ok,
@@ -122,10 +126,11 @@ export const getStatusAListBody = (buf: rt.Buffer, state: number): [StatusA[], r
 export const setStatusAListBody = (buf: rt.Buffer, state: number, v: StatusA[]): rt.Err => rm.setEnumList(statusAMeta, buf, state, v);
 
 // 订单状态
-export enum ItemStatus {
-    Offline = 0,
-    Online = 1,
-}
+export const ItemStatus = {
+    Offline: 0,
+    Online: 1,
+} as const;
+export type ItemStatus = (typeof ItemStatus)[keyof typeof ItemStatus];
 
 const itemStatusMeta = rm.defineEnum<ItemStatus>(ItemStatus.Offline, [
     ItemStatus.Offline,
@@ -145,12 +150,13 @@ export const getItemStatusListBody = (buf: rt.Buffer, state: number): [ItemStatu
 export const setItemStatusListBody = (buf: rt.Buffer, state: number, v: ItemStatus[]): rt.Err => rm.setEnumList(itemStatusMeta, buf, state, v);
 
 // 可否选号
-export enum SimPickPhone {
-    No = 0,
-    Yes = 1,
-    Active = 3,
-    Abcc = 4,
-}
+export const SimPickPhone = {
+    No: 0,
+    Yes: 1,
+    Active: 3,
+    Abcc: 4,
+} as const;
+export type SimPickPhone = (typeof SimPickPhone)[keyof typeof SimPickPhone];
 
 const simPickPhoneMeta = rm.defineEnum<SimPickPhone>(SimPickPhone.No, [
     SimPickPhone.No,
@@ -172,16 +178,17 @@ export const getSimPickPhoneListBody = (buf: rt.Buffer, state: number): [SimPick
 export const setSimPickPhoneListBody = (buf: rt.Buffer, state: number, v: SimPickPhone[]): rt.Err => rm.setEnumList(simPickPhoneMeta, buf, state, v);
 
 // 运营商
-export enum SimOperator {
-    Zz = 2,
-    Lt = 3,
-    Yd = 4,
-    Dx = 5,
-    Gd = 6,
-    Xx = 7,
-    A = 11,
-    B = 12,
-}
+export const SimOperator = {
+    Zz: 2,
+    Lt: 3,
+    Yd: 4,
+    Dx: 5,
+    Gd: 6,
+    Xx: 7,
+    A: 11,
+    B: 12,
+} as const;
+export type SimOperator = (typeof SimOperator)[keyof typeof SimOperator];
 
 const simOperatorMeta = rm.defineEnum<SimOperator>(SimOperator.Zz, [
     SimOperator.Zz,
@@ -214,15 +221,16 @@ export const setSimOperatorListBody = (buf: rt.Buffer, state: number, v: SimOper
 // Delivered    已送达
 // Actived      已激活
 // Settled      已结算
-export enum OrderStatus {
-    Pending = 0,
-    Closed = 1,
-    Canceled = 2,
-    Shipped = 3,
-    Delivered = 4,
-    Actived = 5,
-    Settled = 6,
-}
+export const OrderStatus = {
+    Pending: 0,
+    Closed: 1,
+    Canceled: 2,
+    Shipped: 3,
+    Delivered: 4,
+    Actived: 5,
+    Settled: 6,
+} as const;
+export type OrderStatus = (typeof OrderStatus)[keyof typeof OrderStatus];
 
 const orderStatusMeta = rm.defineEnum<OrderStatus>(OrderStatus.Pending, [
     OrderStatus.Pending,

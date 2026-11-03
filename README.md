@@ -185,9 +185,16 @@ set_flag(enabled bool) => nil
 以下规则不属于 PEG 或 parser 语法本身, 由语义阶段处理:
 
 - 名称唯一性: 结构体字段名, 枚举成员名, API 名称冲突
+- 生成名唯一性: struct/enum 经 `PascalCase` / `SnakeCase` 归一后的重名, struct 字段与 enum 成员的重名
+- 生成名保留字: 与 Go/TS runtime 已导出符号撞名 (如 `Buffer` / `Err` / `Serializable`), 以及 TS struct 协议方法名 `set` / `get` 被字段占用
 - 类型存在性: 自定义类型是否已声明
 - 枚举值冲突: 显式值重复, 显式值与隐式分配冲突
-- 跨定义依赖关系: 引用完整性和循环依赖策略
+- 跨定义依赖关系: 引用完整性; 结构体字段引用环 (自引用或互引用) 一律拒绝, 因为协议没有嵌套深度上限, 且会在 Go 侧产生包级初始化环、在 TS 侧产生运行期 TDZ
+
+生成阶段还有两道兜底:
+
+- Go: 产物落盘前先 `go/parser` 解析 + `go/types` 全包类型检查; 并按实际使用裁剪 import、`gofmt` 格式化
+- TypeScript: 产物落盘前先做导出面唯一性检查, 冲突直接报错, 不等使用方跑 `tsc`
 
 ## 5. 生成约定
 
@@ -217,6 +224,7 @@ set_flag(enabled bool) => nil
 
 ```bash
 go test ./...
+node --test fixtures/ts/sb
 go run . -go ./out/go -ts ./out/ts -tag bson,json ./demo/all_rules.sb
 ```
 

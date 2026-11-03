@@ -130,13 +130,3 @@ func (g *TsGenerator) tsDirectListSetExpr(t TplType, ref, stateVar, bufVar strin
 		return fmt.Sprintf("set%sListBody(%s, %s, %s)", PascalCase(t.Name), bufVar, stateVar, ref)
 	}
 }
-
-func (g *TsGenerator) readErrSuffix(t TplType) string {
-	if t.Name == "bool" && !t.IsList {
-		return "State"
-	}
-	if g.tagWidth(t) == 1 {
-		return "Present"
-	}
-	return "State"
-}

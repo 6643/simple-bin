@@ -1,8 +1,8 @@
-import { Buffer, StateU16, StateU24, StateU8, StateZero, bitmapSize, errU, itemHeaderSize, resultU, setU8, getU8 } from "./runtime_base"
-import type { Err } from "./runtime_base"
-import { decodeBitmap, decodeStateBlock, encodeBitmap, encodeStateBlock } from "./runtime_header"
-import { getBin, setBin, binState } from "./runtime_bin"
-import { getText, setText, textState } from "./runtime_text"
+import { Buffer, StateU16, StateU24, StateU8, StateZero, bitmapSize, errU, itemHeaderSize, resultU, setU8, getU8 } from "./runtime_base.ts"
+import type { Err } from "./runtime_base.ts"
+import { decodeBitmap, decodeStateBlock, encodeBitmap, encodeStateBlock } from "./runtime_header.ts"
+import { getBin, setBin, binState } from "./runtime_bin.ts"
+import { getText, setText, textState } from "./runtime_text.ts"
 
 export const listCountState = (count: number): [number, Error | null] => {
     if (count < 0) return [0, new Error(`negative list count: ${count}`)];

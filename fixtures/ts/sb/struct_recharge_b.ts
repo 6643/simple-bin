@@ -1,7 +1,8 @@
-import * as rt from "./runtime_core"
-import * as rm from "./runtime_meta"
-import { DefaultOrderStatus, IsAssignableOrderStatus, IsDefaultOrderStatus, IsOrderStatus, NormalizeOrderStatus, OrderStatus, getOrderStatusListBody, setOrderStatusListBody } from "./enum"
-import { SimInfo, eqSimInfo, getSimInfoListBody, isZeroSimInfo, newSimInfo, readSimInfo, setSimInfo, setSimInfoListBody, validateSimInfo } from "./struct_sim_info"
+import * as rt from "./runtime_core.ts"
+import * as rm from "./runtime_meta.ts"
+import { DefaultOrderStatus, IsAssignableOrderStatus, IsDefaultOrderStatus, IsOrderStatus, NormalizeOrderStatus, OrderStatus, getOrderStatusListBody, setOrderStatusListBody } from "./enum.ts"
+import type { SimInfo } from "./struct_sim_info.ts"
+import { eqSimInfo, getSimInfoListBody, isZeroSimInfo, newSimInfo, readSimInfo, setSimInfo, setSimInfoListBody, validateSimInfo } from "./struct_sim_info.ts"
 
 export interface RechargeB extends rt.Serializable, rt.Deserializable {
     // abcd

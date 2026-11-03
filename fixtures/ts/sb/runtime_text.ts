@@ -1,4 +1,4 @@
-import { Buffer, StateU16, StateU8, StateZero, getU16, getU8, isStringValue, setU16, setU8 } from "./runtime_base"
+import { Buffer, StateU16, StateU8, StateZero, getU16, getU8, isStringValue, setU16, setU8 } from "./runtime_base.ts"
 
 const _textEncoder = new TextEncoder();
 const _textDecoderFatal = new TextDecoder("utf-8", { fatal: true });

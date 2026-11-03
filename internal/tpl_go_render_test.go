@@ -132,7 +132,9 @@ func TestGoGeneratorWritesSchemaFile(t *testing.T) {
 	assertNotContains(t, apiText, "type ApiUserGetCountResp struct {")
 	assertNotContains(t, apiText, "readApiUserGetCountReq")
 	assertNotContains(t, apiText, "setApiUserGetCountResp")
-	assertContains(t, apiText, "var _ = slices.Equal[[]int, int]")
+	// import 现在按实际使用裁剪, 未用到的包会被丢弃, 历史 compile hack 已移除.
+	assertNotContains(t, apiText, "var _ = ")
+	assertNotContains(t, apiText, "\"slices\"")
 
 	rpcContent, err := os.ReadFile(filepath.Join(tmpDir, "sb", "rpc.go"))
 	if err != nil {

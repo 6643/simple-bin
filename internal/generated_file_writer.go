@@ -48,51 +48,36 @@ func (d *generatedDir) WriteAll(files ...generatedFile) error {
 	return nil
 }
 
-func (d *generatedDir) WriteIfAbsent(relativePath string, data []byte, perm os.FileMode) error {
+// SyncFingerprint 只在"文件由生成器管理且未被手改"时写入.
+// 返回 (跳过, error): 跳过为 true 表示检测到用户手改, 本轮没有覆盖.
+func (d *generatedDir) SyncFingerprint(relativePath string, body []byte, perm os.FileMode) (bool, error) {
 	path := d.path(relativePath)
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return fmt.Errorf("create target dir %s: %w", filepath.Dir(path), err)
-	}
-	if _, err := os.Stat(path); err == nil {
-		return nil
-	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("stat generated file %s: %w", path, err)
-	}
-	if err := os.WriteFile(path, data, perm); err != nil {
-		return fmt.Errorf("write generated file %s: %w", path, err)
-	}
-	return nil
-}
-
-func (d *generatedDir) SyncFingerprint(relativePath string, body []byte, perm os.FileMode) error {
-	path := d.path(relativePath)
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return fmt.Errorf("create target dir %s: %w", filepath.Dir(path), err)
+		return false, fmt.Errorf("create target dir %s: %w", filepath.Dir(path), err)
 	}
 
 	generatedContent := withFingerprint(body)
 	existingContent, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return d.writeDirect(path, generatedContent, perm)
+		return false, d.writeDirect(path, generatedContent, perm)
 	}
 	if err != nil {
-		return fmt.Errorf("read generated file %s: %w", path, err)
+		return false, fmt.Errorf("read generated file %s: %w", path, err)
 	}
 	if bytes.Equal(existingContent, generatedContent) {
-		return nil
+		return false, nil
 	}
 	if bytes.Equal(existingContent, body) {
-		return d.writeDirect(path, generatedContent, perm)
+		return false, d.writeDirect(path, generatedContent, perm)
 	}
 
 	existingBody, recordedHash, ok := splitFingerprint(existingContent)
-	if !ok {
-		return nil
+	if !ok || hashContent(existingBody) != recordedHash {
+		// 文件被用户改过. 生成器不覆盖, 但调用方必须说出来:
+		// 静默跳过会让用户以为生成器"没更新", 实际上是自己手改的内容挡住了新版本.
+		return true, nil
 	}
-	if hashContent(existingBody) != recordedHash {
-		return nil
-	}
-	return d.writeDirect(path, generatedContent, perm)
+	return false, d.writeDirect(path, generatedContent, perm)
 }
 
 func (d *generatedDir) writeDirect(path string, data []byte, perm os.FileMode) error {

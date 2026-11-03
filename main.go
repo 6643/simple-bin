@@ -33,7 +33,14 @@ func run() error {
 		return err
 	}
 
-	cfg := sbint.Config{GoDir: *goDir, TsDir: *tsDir, GoTag: *goTag}
+	cfg := sbint.Config{
+		GoDir: *goDir,
+		TsDir: *tsDir,
+		GoTag: *goTag,
+		Warn: func(msg string) {
+			fmt.Fprintf(os.Stderr, "警告: %s\n", msg)
+		},
+	}
 	if err := sbint.Generate(schema, cfg); err != nil {
 		return fmt.Errorf("模板后端生成失败: %w", err)
 	}

@@ -1,5 +1,5 @@
-import * as rt from "./runtime_core"
-import * as rm from "./runtime_meta"
+import * as rt from "./runtime_core.ts"
+import * as rm from "./runtime_meta.ts"
 
 export interface SimInfo extends rt.Serializable, rt.Deserializable {
     id: number;

@@ -87,7 +87,7 @@ func main() {
 
 ### TypeScript Client
 ```typescript
-import * as sb from "./sb";
+import * as sb from "./sb/_.ts";
 
 async function demo() {
     const client = new sb.RpcClient({

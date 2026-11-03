@@ -62,38 +62,6 @@ func (g *TsGenerator) tsFieldMetaExpr(structName string, field TplStructField) s
 	}
 }
 
-func (g *TsGenerator) listGetExpr(t TplType, stateVar string) string {
-	switch t.Name {
-	case "bool":
-		return fmt.Sprintf("rt.getBoolList(buf, %s)", stateVar)
-	case "text":
-		return fmt.Sprintf("rt.getTextList(buf, %s)", stateVar)
-	case "bin":
-		return fmt.Sprintf("rt.getBinList(buf, %s)", stateVar)
-	default:
-		if t.Kind == TplKindBase {
-			return fmt.Sprintf("rt.getZeroList<%s>(buf, %s, %s, rt.%s)", g.getTsType(TplType{Name: t.Name, Kind: t.Kind}), stateVar, g.primitiveDefault(t.Name), g.primitiveGetter(t.Name))
-		}
-		return fmt.Sprintf("rt.getDefaultList<%s>(buf, %s, %s, %s)", g.getTsType(TplType{Name: t.Name, Kind: t.Kind}), stateVar, g.bitmapDefaultFactory(t), g.bitmapGetter(t))
-	}
-}
-
-func (g *TsGenerator) listSetExpr(t TplType, ref, stateVar string) string {
-	switch t.Name {
-	case "bool":
-		return fmt.Sprintf("rt.setBoolList(buf, %s, %s)", stateVar, ref)
-	case "text":
-		return fmt.Sprintf("rt.setTextList(buf, %s, %s)", stateVar, ref)
-	case "bin":
-		return fmt.Sprintf("rt.setBinList(buf, %s, %s)", stateVar, ref)
-	default:
-		if t.Kind == TplKindBase {
-			return fmt.Sprintf("rt.setZeroList<%s>(buf, %s, %s, %s, rt.%s)", g.getTsType(TplType{Name: t.Name, Kind: t.Kind}), stateVar, ref, g.primitiveDefault(t.Name), g.primitiveSetter(t.Name))
-		}
-		return fmt.Sprintf("rt.setDefaultList<%s>(buf, %s, %s, %s, %s)", g.getTsType(TplType{Name: t.Name, Kind: t.Kind}), stateVar, ref, g.bitmapIsDefault(t), g.bitmapSetter(t))
-	}
-}
-
 func (g *TsGenerator) bitmapDefaultFactory(t TplType) string {
 	switch t.Kind {
 	case TplKindEnum:
@@ -138,24 +106,5 @@ func (g *TsGenerator) bitmapSetter(t TplType) string {
 		return fmt.Sprintf("(buf, item) => _.set%s(buf, item)", PascalCase(t.Name))
 	default:
 		return fmt.Sprintf("(buf, item) => rt.errU(rt.%s(buf, item as any))", g.primitiveSetter(t.Name))
-	}
-}
-
-func (g *TsGenerator) eqExpr(t TplType, left, right string) string {
-	switch {
-	case t.Kind == TplKindStruct && t.IsList:
-		return fmt.Sprintf("rt.eqList(%s, %s, _.eq%s)", left, right, PascalCase(t.Name))
-	case t.Kind == TplKindStruct:
-		return fmt.Sprintf("_.eq%s(%s, %s)", PascalCase(t.Name), left, right)
-	case t.Kind == TplKindEnum && t.IsList:
-		return fmt.Sprintf("_.eq%sList(%s as any, %s as any)", PascalCase(t.Name), left, right)
-	case t.Kind == TplKindEnum:
-		return fmt.Sprintf("_.eq%sValue(%s as any, %s as any)", PascalCase(t.Name), left, right)
-	case t.Kind == TplKindBase && t.IsList && t.Name == "bin":
-		return fmt.Sprintf("rt.eqBinList(%s, %s)", left, right)
-	case t.Kind == TplKindBase && t.IsList:
-		return fmt.Sprintf("rt.eqList(%s, %s, %s)", left, right, g.primitiveEq(t.Name))
-	default:
-		return fmt.Sprintf("%s(%s, %s)", g.primitiveEq(t.Name), left, right)
 	}
 }

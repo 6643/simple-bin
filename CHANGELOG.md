@@ -1,5 +1,28 @@
 # Changelog
 
+## [2026-03-23 01:00:00] [type: fix] [scope: tplgen,go,semantic,docs,test]
+- [新增生成期校验层: Go 产物落盘前先经 `go/parser` + `go/types` 全包类型检查, `PascalCase` 名字折叠 (如 `Info` / `info`) 与 runtime 符号撞名 (如 struct 名 `HeaderSize`) 现在在生成期报错, 不再留到使用方 `go build`]
+- [新增生成期规范化: 按实际标识符使用情况裁剪 import 并 `gofmt` 格式化, 修复空 schema / 纯 enum schema 产物因无用 `fmt` import 而无法编译的问题; 删除 `var _ = slices.Equal[...]` / `var _ = HeaderSize` 这类 compile hack]
+- [语义阶段新增结构体字段引用环检测: 自递归 `Node{n Node}` 与互递归 `A-b->B-a->A` 直接报错并给出环路径, 避免 Go 包级初始化 `initialization cycle` 与 TS 运行期 TDZ (`Cannot access 'x' before initialization`); 协议本身无嵌套深度上限, 环还会导致解码端栈溢出]
+- [语义阶段新增标识符/文件名唯一性检查: struct/enum 名经 `PascalCase` 或 `SnakeCase` 归一后的重名, 以及 struct 字段与 enum 成员的重名, 均在语义阶段报出冲突来源]
+- [修复 `sendResponse` 在 `Write` 之后调用 `WriteHeader` 的空操作, 改为先设 `Content-Length` 再用 `log.Printf` 记录写入失败]
+- [删除无引用代码: `apiReqTypeName` / `apiRespTypeName` / `apiReqCodecInfo` / `apiRespCodecInfo` / `apiReqStruct` / `apiRespStruct` / `handlerCallArgs` / `getGoRpcType` / `eqExpr` / `listGetExpr` / `listSetExpr` / `readErrSuffix` / `migrateAPIFilesToSB` / `APIGroup` / `WriteIfAbsent`]
+- [修复 `PROTOCOL.md` §5/§8 与实际实现不符的描述: 实际是"按 schema 字段顺序逐字段交错写入", 不存在 `fixed block` + `var tail` 两段式布局]
+- [新增 TS 生成期导出面校验 `validateTsPackage`: 同一导出名被两个模块声明时 (如 enum 辅助函数与 struct 辅助函数重名, 或 struct 名撞 runtime 的 `Err` / `Serializable`), 在生成期报错并指明冲突来源, 不再留到使用方 `tsc` 的 TS2308]
+- [语义层保留名改为从 runtime 模板自动解析 (`goRuntimeIdents` / `tsRuntimeExports`), 不再手工维护符号表, 避免与 runtime 实现漂移; 同时补上 TS 侧 `set` / `get` 这类 struct 协议方法名的字段冲突检查]
+- [`SyncFingerprint` 检测到 stub 被手动修改时改为显式上报 (`skipped bool` + `Config.Warn`), CLI 打印"警告: 跳过未覆盖的 stub ...", 不再静默跳过]
+- [`removeLegacyTSRuntimeFiles` 改为只删除固定名单内的历史分片, 不再按 `runtime_*.ts` glob 删除, 避免误删同目录手写文件]
+- [新增 `fixtures/go/sb/fuzz_test.go`: `FuzzReadHeader` / `FuzzGetText` / `FuzzGetSim` 保证任意输入不 panic]
+- [新增 `internal/fixture_sync_test.go`: 用 `fixtures/schema.sb` 重新生成并与仓库产物逐字节比对, 防止改生成器后忘记重新生成]
+
+## [2026-03-23 00:00:00] [type: refactor] [scope: ts,test,docs,tplgen]
+- [TS 侧全面去 `bun` 化: 生成物与测试从 `bun:test` / `Bun.*` 迁移到 `node:test` + `node:assert/strict` + `node:fs` / `node:child_process`, 直接以 `node --test` 运行, 不再依赖 `bun` 运行时]
+- [TS 枚举从 `enum` 改为 `as const` 对象 + 同名 type, 避开 Node 仅类型剥离模式对 `enum` 的 `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX` 限制, 导出面与调用点保持兼容]
+- [TS 生成物的相对 import 全部改为显式 `.ts` 后缀, 并将 struct `interface` 改为 `import type`, 修复 Node ESM 解析失败与 `does not provide an export named` 运行期错误]
+- [`fixtures/go/sb/cross_consistency_test.go` 改用 `node fixtures/ts/sb/cross_consistency.ts` 驱动双端对拍, 并对未清理的 `stderr` 做显式捕获]
+- [修复 TS RPC `lastStatus` 的类型推断错误, 显式标注为 `RpcStatus`, 使 `tsc --strict` 恢复通过]
+- [同步更新 `internal` 模板断言与 `IMPLEMENTATION.md` 验证入口]
+
 ## [2026-03-19 00:00:00] [type: fix] [scope: rpc,go,ts,docs,test]
 - [修复 Go RPC 客户端在 `Do(req)` 返回后立即 `cancel()` 导致的响应体读取误判问题, 将 `Client.Timeout` 明确为覆盖单次 attempt 全生命周期, 并补齐 body timeout / retry / cancel 传输测试]
 - [修复 Go handler 直接把内部 `RpcErrCode` 写成 HTTP 状态码的问题, 为 `RpcNoConn` / `RpcRespErr` / 未知内部状态统一映射 `500`, 保持 `400/401/404/408` 等已知状态稳定]
