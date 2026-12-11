@@ -42,6 +42,12 @@ func (g *GoGenerator) renderStructSet(w *sourceWriter, st TplStruct, structName,
 			w.Linef("\tif err := SetBin(buf, %sState, %s); err != nil { return fmt.Errorf(\"Set%s %s: %%w\", err) }", CamelCase(fieldName), ref, structName, fieldName)
 		case isTplList(field.Type) && tplElement(field.Type).Kind == TplKindBase:
 			w.Linef("\tif err := %s; err != nil { return fmt.Errorf(\"Set%s %s: %%w\", err) }", g.listSetCall(field.Type, ref, CamelCase(fieldName)+"State"), structName, fieldName)
+		case g.isRecursiveValueList(field.Type):
+			elem := tplElement(field.Type)
+			w.Linef("\tif %sState != 0 {", CamelCase(fieldName))
+			w.Linef("\t\tif err := SetU8(buf, uint8(len(%s))); err != nil { return fmt.Errorf(\"Set%s %s: %%w\", err) }", ref, structName, fieldName)
+			w.Linef("\t\tif err := SetValueList(buf, %s, func(itemBuf *bytes.Buffer, item %s) error { %s }); err != nil { return fmt.Errorf(\"Set%s %s: %%w\", err) }", ref, g.getGoType(elem), g.mapSetBody(elem, "itemBuf", "item"), structName, fieldName)
+			w.Line("\t}")
 		case isTplList(field.Type) && tplElement(field.Type).Kind == TplKindStruct:
 			typeName := PascalCase(tplElement(field.Type).Name)
 			w.Linef("\tif err := set%sListBody(buf, %sState, %s); err != nil { return fmt.Errorf(\"Set%s %s: %%w\", err) }", typeName, CamelCase(fieldName), ref, structName, fieldName)

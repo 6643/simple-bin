@@ -7,8 +7,8 @@
 | user_get_abc |  | OrderStatus | 获取用户的id |
 | user_get_abcd | page u8<br>size u8<br> | OrderStatus | 获取abcd |
 | user_set_sim_info | info SimInfo<br> | Void | 设置sim信息<br>无返回值 |
-| map_echo | values map[text,u32]<br> | map[text,u32] | map input and output exercise recursive RPC values |
-| map_get_nested |  | map[text,[map[u8,text]]] |  |
+| map_echo | values map<text,u32><br> | map<text,u32> | map input and output exercise recursive RPC values |
+| map_get_nested |  | map<text,list<map<u8,text>>> |  |
 | get_count | page u8<br> | u8 | 获取数量 |
 | get_bin | page u8<br> | bin | 获取bin |
 
@@ -219,16 +219,16 @@ async function demo() {
 | Field | Type | Description |
 | :--- | :--- | :--- |
 | id | u32 | abcd |
-| type | [OrderStatus] |  |
-| phone | [text] |  |
+| type | list<OrderStatus> |  |
+| phone | list<text> |  |
 | si | SimInfo |  |
 
 #### RechargeA
 | Field | Type | Description |
 | :--- | :--- | :--- |
 | id | u32 | abcd |
-| type | [OrderStatus] |  |
-| phone | [text] |  |
+| type | list<OrderStatus> |  |
+| phone | list<text> |  |
 | si | SimInfo |  |
 | aid | u32 |  |
 
@@ -236,8 +236,8 @@ async function demo() {
 | Field | Type | Description |
 | :--- | :--- | :--- |
 | id | u32 | abcd |
-| type | [OrderStatus] |  |
-| phone | [text] |  |
+| type | list<OrderStatus> |  |
+| phone | list<text> |  |
 | si | SimInfo |  |
 | bid | u32 |  |
 
@@ -264,23 +264,25 @@ async function demo() {
 | min_age | u8 |  |
 | max_age | u8 |  |
 | attribution | u32 | 归属地, 0:随机, 1:收货地 |
-| pick_phone | [SimPickPhone] | 选号 |
+| pick_phone | list<SimPickPhone> | 选号 |
 | first_charge_link | text | 首充渠道 |
 | first_charge_money | text | 首充金额 |
 | first_charge_return | text | 首充返额 |
-| ban_city | [u32] | 禁发区域 |
-| info | [SimInfo] |  |
-| snapshot | [text] | 套餐截图 |
+| ban_city | list<u32> | 禁发区域 |
+| info | list<SimInfo> |  |
+| snapshot | list<text> | 套餐截图 |
 
 #### MapFixture
 | Field | Type | Description |
 | :--- | :--- | :--- |
-| values | map[text,u32] |  |
-| by_status | map[SimOperator,text] |  |
-| nested | map[text,[map[u8,text]]] |  |
-| objects | map[text,SimInfo] |  |
-| binaries | map[text,bin] |  |
-| operators | map[text,SimOperator] |  |
+| values | map<text,u32> |  |
+| by_status | map<SimOperator,text> |  |
+| nested | map<text,list<map<u8,text>>> |  |
+| objects | map<text,SimInfo> |  |
+| binaries | map<text,bin> |  |
+| operators | map<text,SimOperator> |  |
+| list_maps | list<map<u8,text>> |  |
+| list_lists | list<list<u32>> |  |
 
 #### SimInfo
 | Field | Type | Description |

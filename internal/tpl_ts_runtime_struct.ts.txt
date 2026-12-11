@@ -246,6 +246,7 @@ export const mapField = <T, K, V>(
     setValue: (buf: Buffer, value: V) => Err,
     getKey: (buf: Buffer) => [K, Err],
     getValue: (buf: Buffer) => [V, Err],
+    eqKey: (left: K, right: K) => boolean,
     eqValue: (left: V, right: V) => boolean,
 ): StructField<T> => ({
     key,
@@ -272,7 +273,59 @@ export const mapField = <T, K, V>(
         return err;
     },
     isZero: (value) => value instanceof Map && value.size === 0,
-    eq: (left, right) => left instanceof Map && right instanceof Map && left.size === right.size && Array.from(left).every(([key, value]) => right.has(key) && eqValue(value, right.get(key)!)),
+    eq: (left, right) => left instanceof Map && right instanceof Map && left.size === right.size && Array.from(left).every(([key, value]) => {
+        const matches = Array.from(right).filter(([rightKey]) => eqKey(key, rightKey));
+        return matches.length === 1 && eqValue(value, matches[0][1]);
+    }),
+});
+
+export const recursiveListField = <T, V>(
+    key: keyof T & string,
+    label: string,
+    sizeItem: (value: V) => [number, Err],
+    setItem: (buf: Buffer, value: V) => Err,
+    getItem: (buf: Buffer) => [V, Err],
+    eqItem: (left: V, right: V) => boolean,
+): StructField<T> => ({
+    key,
+    label,
+    width: 2,
+    defaultValue: () => [],
+    headerState: _arrayState,
+    read: (buf, state) => {
+        const [count, err] = rtc.getListCount(buf, state);
+        if (err !== null) return [[], err];
+        const values: V[] = new Array(count);
+        for (let i = 0; i < count; i++) {
+            const [value, valueErr] = getItem(buf);
+            if (valueErr !== undefined) return [[], new Error(`list[${i}]: ${valueErr.message}`)];
+            values[i] = value;
+        }
+        return [values, undefined];
+    },
+    write: (buf, state, value) => {
+        if (state === 0) return undefined;
+        const values = value as V[];
+        let err = rtc.errU(rtc.setU8(buf, values.length));
+        if (err !== undefined) return err;
+        for (let i = 0; i < values.length; i++) {
+            err = setItem(buf, values[i]);
+            if (err !== undefined && err !== null) return new Error(`list[${i}]: ${err.message}`);
+        }
+        return undefined;
+    },
+    validate: (value) => {
+        if (!rtc.isArrayValue(value)) return new Error("value is not array");
+        const [, countErr] = rtc.listCountState(value.length);
+        if (countErr !== null) return rtc.errU(countErr);
+        for (let i = 0; i < value.length; i++) {
+            const [, itemErr] = sizeItem(value[i] as V);
+            if (itemErr !== undefined && itemErr !== null) return new Error(`list[${i}]: ${itemErr.message}`);
+        }
+        return undefined;
+    },
+    isZero: (value) => rtc.isArrayValue(value) && value.length === 0,
+    eq: (left, right) => rtc.isArrayValue(left) && rtc.isArrayValue(right) && rtc.eqList(left as V[], right as V[], eqItem),
 });
 
 const _arrayState = (value: any): [number, Err] => {

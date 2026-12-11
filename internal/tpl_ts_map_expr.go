@@ -22,11 +22,23 @@ func (g *TsGenerator) tsMapEqCallback(t TplType) string {
 	return fmt.Sprintf("(left, right) => %s", g.tsMapEqExpr(t, "left", "right"))
 }
 
+func (g *TsGenerator) tsMapKeyEqCallback(t TplType) string {
+	return fmt.Sprintf("(left, right) => %s", g.tsMapKeyEqExpr(t, "left", "right"))
+}
+
+func (g *TsGenerator) tsMapKeyEqExpr(t TplType, left, right string) string {
+	if t.Kind == TplKindEnum {
+		return fmt.Sprintf("eq%sValue(%s as any, %s as any)", PascalCase(t.Name), left, right)
+	}
+	return fmt.Sprintf("%s === %s", left, right)
+}
+
 func (g *TsGenerator) tsMapEqExpr(t TplType, left, right string) string {
 	switch {
 	case t.Kind == TplKindMap && t.Key != nil && t.Value != nil:
-		value := g.tsMapEqExpr(*t.Value, "value", right+".get(key)!")
-		return fmt.Sprintf("%s instanceof Map && %s instanceof Map && %s.size === %s.size && Array.from(%s).every(([key, value]) => %s.has(key) && (%s))", left, right, left, right, left, right, value)
+		keyEq := g.tsMapKeyEqExpr(*t.Key, "key", "rightKey")
+		valueEq := g.tsMapEqExpr(*t.Value, "value", "rightValue")
+		return fmt.Sprintf("%s instanceof Map && %s instanceof Map && %s.size === %s.size && Array.from(%s).every(([key, value]) => Array.from(%s).filter(([rightKey]) => %s).length === 1 && Array.from(%s).some(([rightKey, rightValue]) => %s && (%s)))", left, right, left, right, left, right, keyEq, right, keyEq, valueEq)
 	case isTplList(t):
 		element := tplElement(t)
 		itemEq := g.tsMapEqExpr(element, "leftItem", "rightItem")

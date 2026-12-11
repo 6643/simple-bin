@@ -1834,6 +1834,8 @@ type MapFixture struct {
 	Objects   map[string]*SimInfo           `bson:"objects" json:"objects"`
 	Binaries  map[string][]byte             `bson:"binaries" json:"binaries"`
 	Operators map[string]SimOperator        `bson:"operators" json:"operators"`
+	ListMaps  []map[uint8]string            `bson:"list_maps" json:"list_maps"`
+	ListLists [][]uint32                    `bson:"list_lists" json:"list_lists"`
 }
 
 func resetMapFixture(s *MapFixture) {
@@ -1849,7 +1851,7 @@ func defaultMapFixture() *MapFixture {
 	return s
 }
 
-var mapFixtureHeaderWidths = [...]uint8{2, 2, 2, 2, 2, 2}
+var mapFixtureHeaderWidths = [...]uint8{2, 2, 2, 2, 2, 2, 2, 2}
 
 var mapFixtureMeta = DefineStruct[MapFixture](
 	MapField[MapFixture, string, uint32]("Values", func(s *MapFixture) map[string]uint32 { return s.Values }, func(values map[string]uint32) error {
@@ -1869,16 +1871,26 @@ var mapFixtureMeta = DefineStruct[MapFixture](
 		}, func(value uint32) (int, error) { return 4, nil })
 		return err
 	}, func(left, right map[string]uint32) bool {
-		if len(left) != len(right) {
-			return false
-		}
-		for key, leftValue := range left {
-			rightValue, ok := right[key]
-			if !ok || !(leftValue == rightValue) {
+		return func() bool {
+			if len(left) != len(right) {
 				return false
 			}
-		}
-		return true
+			for leftKey, leftItem := range left {
+				matched := false
+				for rightKey, rightItem := range right {
+					if leftKey == rightKey {
+						if matched || !(leftItem == rightItem) {
+							return false
+						}
+						matched = true
+					}
+				}
+				if !matched {
+					return false
+				}
+			}
+			return true
+		}()
 	}),
 	MapField[MapFixture, SimOperator, string]("ByStatus", func(s *MapFixture) map[SimOperator]string { return s.ByStatus }, func(values map[SimOperator]string) error {
 		_, err := SizeMapBody(values, func(key SimOperator) ([]byte, error) {
@@ -1893,16 +1905,26 @@ var mapFixtureMeta = DefineStruct[MapFixture](
 		}, func(value string) (int, error) { return SizeText(value) })
 		return err
 	}, func(left, right map[SimOperator]string) bool {
-		if len(left) != len(right) {
-			return false
-		}
-		for key, leftValue := range left {
-			rightValue, ok := right[key]
-			if !ok || !(leftValue == rightValue) {
+		return func() bool {
+			if len(left) != len(right) {
 				return false
 			}
-		}
-		return true
+			for leftKey, leftItem := range left {
+				matched := false
+				for rightKey, rightItem := range right {
+					if normalizeSimOperator(leftKey) == normalizeSimOperator(rightKey) {
+						if matched || !(leftItem == rightItem) {
+							return false
+						}
+						matched = true
+					}
+				}
+				if !matched {
+					return false
+				}
+			}
+			return true
+		}()
 	}),
 	MapField[MapFixture, string, []map[uint8]string]("Nested", func(s *MapFixture) map[string][]map[uint8]string { return s.Nested }, func(values map[string][]map[uint8]string) error {
 		_, err := SizeMapBody(values, func(key string) ([]byte, error) {
@@ -1947,29 +1969,47 @@ var mapFixtureMeta = DefineStruct[MapFixture](
 		})
 		return err
 	}, func(left, right map[string][]map[uint8]string) bool {
-		if len(left) != len(right) {
-			return false
-		}
-		for key, leftValue := range left {
-			rightValue, ok := right[key]
-			if !ok || !(slices.EqualFunc(leftValue, rightValue, func(leftItem, rightItem map[uint8]string) bool {
-				return func() bool {
-					if len(leftItem) != len(rightItem) {
-						return false
-					}
-					for key, leftItem := range leftItem {
-						rightItem, ok := rightItem[key]
-						if !ok || !(leftItem == rightItem) {
-							return false
-						}
-					}
-					return true
-				}()
-			})) {
+		return func() bool {
+			if len(left) != len(right) {
 				return false
 			}
-		}
-		return true
+			for leftKey, leftItem := range left {
+				matched := false
+				for rightKey, rightItem := range right {
+					if leftKey == rightKey {
+						if matched || !(slices.EqualFunc(leftItem, rightItem, func(leftItem, rightItem map[uint8]string) bool {
+							return func() bool {
+								if len(leftItem) != len(rightItem) {
+									return false
+								}
+								for leftKey, leftItem := range leftItem {
+									matched := false
+									for rightKey, rightItem := range rightItem {
+										if leftKey == rightKey {
+											if matched || !(leftItem == rightItem) {
+												return false
+											}
+											matched = true
+										}
+									}
+									if !matched {
+										return false
+									}
+								}
+								return true
+							}()
+						})) {
+							return false
+						}
+						matched = true
+					}
+				}
+				if !matched {
+					return false
+				}
+			}
+			return true
+		}()
 	}),
 	MapField[MapFixture, string, *SimInfo]("Objects", func(s *MapFixture) map[string]*SimInfo { return s.Objects }, func(values map[string]*SimInfo) error {
 		_, err := SizeMapBody(values, func(key string) ([]byte, error) {
@@ -1993,16 +2033,26 @@ var mapFixtureMeta = DefineStruct[MapFixture](
 		})
 		return err
 	}, func(left, right map[string]*SimInfo) bool {
-		if len(left) != len(right) {
-			return false
-		}
-		for key, leftValue := range left {
-			rightValue, ok := right[key]
-			if !ok || !(EqSimInfo(leftValue, rightValue)) {
+		return func() bool {
+			if len(left) != len(right) {
 				return false
 			}
-		}
-		return true
+			for leftKey, leftItem := range left {
+				matched := false
+				for rightKey, rightItem := range right {
+					if leftKey == rightKey {
+						if matched || !(EqSimInfo(leftItem, rightItem)) {
+							return false
+						}
+						matched = true
+					}
+				}
+				if !matched {
+					return false
+				}
+			}
+			return true
+		}()
 	}),
 	MapField[MapFixture, string, []byte]("Binaries", func(s *MapFixture) map[string][]byte { return s.Binaries }, func(values map[string][]byte) error {
 		_, err := SizeMapBody(values, func(key string) ([]byte, error) {
@@ -2021,16 +2071,26 @@ var mapFixtureMeta = DefineStruct[MapFixture](
 		}, func(value []byte) (int, error) { return SizeBin(value) })
 		return err
 	}, func(left, right map[string][]byte) bool {
-		if len(left) != len(right) {
-			return false
-		}
-		for key, leftValue := range left {
-			rightValue, ok := right[key]
-			if !ok || !(bytes.Equal(leftValue, rightValue)) {
+		return func() bool {
+			if len(left) != len(right) {
 				return false
 			}
-		}
-		return true
+			for leftKey, leftItem := range left {
+				matched := false
+				for rightKey, rightItem := range right {
+					if leftKey == rightKey {
+						if matched || !(bytes.Equal(leftItem, rightItem)) {
+							return false
+						}
+						matched = true
+					}
+				}
+				if !matched {
+					return false
+				}
+			}
+			return true
+		}()
 	}),
 	MapField[MapFixture, string, SimOperator]("Operators", func(s *MapFixture) map[string]SimOperator { return s.Operators }, func(values map[string]SimOperator) error {
 		_, err := SizeMapBody(values, func(key string) ([]byte, error) {
@@ -2054,16 +2114,85 @@ var mapFixtureMeta = DefineStruct[MapFixture](
 		})
 		return err
 	}, func(left, right map[string]SimOperator) bool {
-		if len(left) != len(right) {
-			return false
-		}
-		for key, leftValue := range left {
-			rightValue, ok := right[key]
-			if !ok || !(eqSimOperatorValue(leftValue, rightValue)) {
+		return func() bool {
+			if len(left) != len(right) {
 				return false
 			}
+			for leftKey, leftItem := range left {
+				matched := false
+				for rightKey, rightItem := range right {
+					if leftKey == rightKey {
+						if matched || !(eqSimOperatorValue(leftItem, rightItem)) {
+							return false
+						}
+						matched = true
+					}
+				}
+				if !matched {
+					return false
+				}
+			}
+			return true
+		}()
+	}),
+	SliceField[MapFixture, map[uint8]string]("ListMaps", func(s *MapFixture) []map[uint8]string { return s.ListMaps }, func(values []map[uint8]string) error {
+		state, err := ListCountState(len(values))
+		if err != nil || state == 0 {
+			return err
 		}
-		return true
+		_, err = SizeValueList(values, func(item map[uint8]string) (int, error) {
+			state, err := ListCountState(len(item))
+			if err != nil {
+				return 0, err
+			}
+			if state == 0 {
+				return 1, nil
+			}
+			size, err := SizeMapBody(item, func(key uint8) ([]byte, error) {
+				var keyBuf bytes.Buffer
+				if err := SetU8(&keyBuf, key); err != nil {
+					return nil, err
+				}
+				return keyBuf.Bytes(), nil
+			}, func(value string) (int, error) { return SizeText(value) })
+			return 1 + size, err
+		})
+		return err
+	}, func(a, b []map[uint8]string) bool {
+		return slices.EqualFunc(a, b, func(left, right map[uint8]string) bool {
+			return func() bool {
+				if len(left) != len(right) {
+					return false
+				}
+				for leftKey, leftItem := range left {
+					matched := false
+					for rightKey, rightItem := range right {
+						if leftKey == rightKey {
+							if matched || !(leftItem == rightItem) {
+								return false
+							}
+							matched = true
+						}
+					}
+					if !matched {
+						return false
+					}
+				}
+				return true
+			}()
+		})
+	}),
+	SliceField[MapFixture, []uint32]("ListLists", func(s *MapFixture) [][]uint32 { return s.ListLists }, func(values [][]uint32) error {
+		state, err := ListCountState(len(values))
+		if err != nil || state == 0 {
+			return err
+		}
+		_, err = SizeValueList(values, func(item []uint32) (int, error) { size, err := SizeZeroList(item, 4); return 1 + size, err })
+		return err
+	}, func(a, b [][]uint32) bool {
+		return slices.EqualFunc(a, b, func(left, right []uint32) bool {
+			return slices.EqualFunc(left, right, func(leftItem, rightItem uint32) bool { return leftItem == rightItem })
+		})
 	}),
 )
 
@@ -2075,7 +2204,7 @@ func sizeMapFixtureValidated(s *MapFixture) (int, error) {
 	if s == nil {
 		return 0, fmt.Errorf("SizeMapFixture: nil value")
 	}
-	size := HeaderSize(12)
+	size := HeaderSize(16)
 	fieldSizeValues, err := SizeMapBody(s.Values, func(key string) ([]byte, error) {
 		var keyBuf bytes.Buffer
 		state, err := TextState(len(key))
@@ -2216,6 +2345,52 @@ func sizeMapFixtureValidated(s *MapFixture) (int, error) {
 		return 0, fmt.Errorf("SizeMapFixture Operators: %w", err)
 	}
 	size += fieldSizeOperators
+	fieldSizeListMaps, err := func() (int, error) {
+		state, err := ListCountState(len(s.ListMaps))
+		if err != nil || state == 0 {
+			return 0, err
+		}
+		size, err := SizeValueList(s.ListMaps, func(item map[uint8]string) (int, error) {
+			state, err := ListCountState(len(item))
+			if err != nil {
+				return 0, err
+			}
+			if state == 0 {
+				return 1, nil
+			}
+			size, err := SizeMapBody(item, func(key uint8) ([]byte, error) {
+				var keyBuf bytes.Buffer
+				if err := SetU8(&keyBuf, key); err != nil {
+					return nil, err
+				}
+				return keyBuf.Bytes(), nil
+			}, func(value string) (int, error) { return SizeText(value) })
+			return 1 + size, err
+		})
+		if err != nil {
+			return 0, err
+		}
+		return 1 + size, nil
+	}()
+	if err != nil {
+		return 0, fmt.Errorf("SizeMapFixture ListMaps: %w", err)
+	}
+	size += fieldSizeListMaps
+	fieldSizeListLists, err := func() (int, error) {
+		state, err := ListCountState(len(s.ListLists))
+		if err != nil || state == 0 {
+			return 0, err
+		}
+		size, err := SizeValueList(s.ListLists, func(item []uint32) (int, error) { size, err := SizeZeroList(item, 4); return 1 + size, err })
+		if err != nil {
+			return 0, err
+		}
+		return 1 + size, nil
+	}()
+	if err != nil {
+		return 0, fmt.Errorf("SizeMapFixture ListLists: %w", err)
+	}
+	size += fieldSizeListLists
 	return size, nil
 }
 
@@ -2231,13 +2406,13 @@ func GetMapFixture(buf *bytes.Buffer, s *MapFixture) error {
 		return fmt.Errorf("GetMapFixture: nil value")
 	}
 	resetMapFixture(s)
-	const headerBits = 12
+	const headerBits = 16
 	headerSize := HeaderSize(headerBits)
 	if buf.Len() < headerSize {
 		return fmt.Errorf("GetMapFixture header: %d - %d", buf.Len(), headerSize)
 	}
 	header := buf.Next(headerSize)
-	var headerStates [6]uint8
+	var headerStates [8]uint8
 	if err := ReadHeader(header, mapFixtureHeaderWidths[:], headerStates[:], "MapFixture header"); err != nil {
 		return err
 	}
@@ -2247,6 +2422,8 @@ func GetMapFixture(buf *bytes.Buffer, s *MapFixture) error {
 	objectsState := headerStates[3]
 	binariesState := headerStates[4]
 	operatorsState := headerStates[5]
+	listMapsState := headerStates[6]
+	listListsState := headerStates[7]
 	var valueValues map[string]uint32
 	if valuesState > 1 {
 		return fmt.Errorf("GetMapFixture Values: invalid map state %d", valuesState)
@@ -2461,6 +2638,67 @@ func GetMapFixture(buf *bytes.Buffer, s *MapFixture) error {
 		}
 	}
 	s.Operators = valueOperators
+	valueListMaps := make([]map[uint8]string, 0)
+	if listMapsState != 0 {
+		count, err := GetU8(buf)
+		if err != nil {
+			return fmt.Errorf("GetMapFixture ListMaps: %w", err)
+		}
+		if count == 0 {
+			return fmt.Errorf("GetMapFixture ListMaps: non-empty list has zero count")
+		}
+		valueListMaps, err = GetValueList(buf, int(count), func(itemBuf *bytes.Buffer) (map[uint8]string, error) {
+			state, err := GetU8(itemBuf)
+			if err != nil {
+				return nil, err
+			}
+			if state == 0 {
+				return nil, nil
+			}
+			if state != 1 {
+				return nil, fmt.Errorf("invalid map state: %d", state)
+			}
+			count, err := GetU8(itemBuf)
+			if err != nil {
+				return nil, err
+			}
+			if count == 0 {
+				return nil, fmt.Errorf("non-empty map has zero count")
+			}
+			return GetMapBody(itemBuf, int(count), func(keyBuf *bytes.Buffer) (uint8, error) { return GetU8(keyBuf) }, func(valueBuf *bytes.Buffer) (string, error) {
+				state, err := GetU8(valueBuf)
+				if err != nil {
+					return "", err
+				}
+				return GetText(valueBuf, state)
+			})
+		})
+		if err != nil {
+			return fmt.Errorf("GetMapFixture ListMaps: %w", err)
+		}
+	}
+	s.ListMaps = valueListMaps
+	valueListLists := make([][]uint32, 0)
+	if listListsState != 0 {
+		count, err := GetU8(buf)
+		if err != nil {
+			return fmt.Errorf("GetMapFixture ListLists: %w", err)
+		}
+		if count == 0 {
+			return fmt.Errorf("GetMapFixture ListLists: non-empty list has zero count")
+		}
+		valueListLists, err = GetValueList(buf, int(count), func(itemBuf *bytes.Buffer) ([]uint32, error) {
+			state, err := GetU8(itemBuf)
+			if err != nil {
+				return nil, err
+			}
+			return GetZeroListInto(itemBuf, state, nil, GetU32)
+		})
+		if err != nil {
+			return fmt.Errorf("GetMapFixture ListLists: %w", err)
+		}
+	}
+	s.ListLists = valueListLists
 	return nil
 }
 
@@ -2492,18 +2730,28 @@ func setMapFixtureValidated(buf *bytes.Buffer, s *MapFixture) error {
 	if err != nil {
 		return err
 	}
+	listMapsState, err := ListCountState(len(s.ListMaps))
+	if err != nil {
+		return err
+	}
+	listListsState, err := ListCountState(len(s.ListLists))
+	if err != nil {
+		return err
+	}
 	size, err := sizeMapFixtureValidated(s)
 	if err != nil {
 		return err
 	}
 	var headerData [2]byte
-	var headerStates [6]uint8
+	var headerStates [8]uint8
 	headerStates[0] = valuesState
 	headerStates[1] = byStatusState
 	headerStates[2] = nestedState
 	headerStates[3] = objectsState
 	headerStates[4] = binariesState
 	headerStates[5] = operatorsState
+	headerStates[6] = listMapsState
+	headerStates[7] = listListsState
 	buf.Grow(size)
 	if err := WriteHeader(headerData[:], mapFixtureHeaderWidths[:], headerStates[:]); err != nil {
 		return fmt.Errorf("SetMapFixture write header: %w", err)
@@ -2672,6 +2920,58 @@ func setMapFixtureValidated(buf *bytes.Buffer, s *MapFixture) error {
 		return SetU8(valueBuf, uint8(normalizeSimOperator(value)))
 	}); err != nil {
 		return fmt.Errorf("SetMapFixture Operators: %w", err)
+	}
+	if listMapsState != 0 {
+		if err := SetU8(buf, uint8(len(s.ListMaps))); err != nil {
+			return fmt.Errorf("SetMapFixture ListMaps: %w", err)
+		}
+		if err := SetValueList(buf, s.ListMaps, func(itemBuf *bytes.Buffer, item map[uint8]string) error {
+			state, err := ListCountState(len(item))
+			if err != nil {
+				return err
+			}
+			if err := SetU8(itemBuf, state); err != nil {
+				return err
+			}
+			if state == 1 {
+				return SetMapBody(itemBuf, item, func(key uint8) ([]byte, error) {
+					var keyBuf bytes.Buffer
+					if err := SetU8(&keyBuf, key); err != nil {
+						return nil, err
+					}
+					return keyBuf.Bytes(), nil
+				}, func(valueBuf *bytes.Buffer, value string) error {
+					state, err := TextState(len(value))
+					if err != nil {
+						return err
+					}
+					if err := SetU8(valueBuf, state); err != nil {
+						return err
+					}
+					return SetText(valueBuf, state, value)
+				})
+			}
+			return nil
+		}); err != nil {
+			return fmt.Errorf("SetMapFixture ListMaps: %w", err)
+		}
+	}
+	if listListsState != 0 {
+		if err := SetU8(buf, uint8(len(s.ListLists))); err != nil {
+			return fmt.Errorf("SetMapFixture ListLists: %w", err)
+		}
+		if err := SetValueList(buf, s.ListLists, func(itemBuf *bytes.Buffer, item []uint32) error {
+			state, err := ListCountState(len(item))
+			if err != nil {
+				return err
+			}
+			if err := SetU8(itemBuf, state); err != nil {
+				return err
+			}
+			return SetZeroList(itemBuf, state, item, 4, SetU32)
+		}); err != nil {
+			return fmt.Errorf("SetMapFixture ListLists: %w", err)
+		}
 	}
 	return nil
 }

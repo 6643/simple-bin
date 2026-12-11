@@ -2,6 +2,19 @@ package internal
 
 import "fmt"
 
+func (g *GoGenerator) isRecursiveValueList(t TplType) bool {
+	if !isTplList(t) {
+		return false
+	}
+	elem := tplElement(t)
+	return elem.Kind == TplKindMap || elem.Kind == TplKindList
+}
+
+func (g *GoGenerator) recursiveValueListSizeExpr(t TplType, ref string) string {
+	elem := tplElement(t)
+	return fmt.Sprintf("func() (int, error) { state, err := ListCountState(len(%s)); if err != nil || state == 0 { return 0, err }; size, err := SizeValueList(%s, func(item %s) (int, error) { %s }); if err != nil { return 0, err }; return 1 + size, nil }()", ref, ref, g.getGoType(elem), g.mapValueSizeBody(elem, "item"))
+}
+
 func (g *GoGenerator) listSizeExpr(t TplType, ref string) string {
 	t = tplElement(t)
 	switch t.Name {
@@ -104,11 +117,11 @@ func (g *GoGenerator) goStructFieldMetaExpr(structName string, field TplStructFi
 
 	switch {
 	case isTplMap(field.Type):
-		key, sizeValue := g.mapFieldSizeCallbacks(field.Type)
 		keyType := g.getGoType(*field.Type.Key)
 		valueType := g.getGoType(*field.Type.Value)
-		equalValue := g.goValueEqExpr(*field.Type.Value, "leftValue", "rightValue")
-		return fmt.Sprintf("MapField[%s, %s, %s](%q, %s, func(values map[%s]%s) error { _, err := SizeMapBody(values, %s, %s); return err }, func(left, right map[%s]%s) bool { if len(left) != len(right) { return false }; for key, leftValue := range left { rightValue, ok := right[key]; if !ok || !(%s) { return false } }; return true })", structName, keyType, valueType, label, ref, keyType, valueType, key, sizeValue, keyType, valueType, equalValue)
+		keyCallback, sizeValue := g.mapFieldSizeCallbacks(field.Type)
+		mapValueEq := g.goValueEqExpr(field.Type, "left", "right")
+		return fmt.Sprintf("MapField[%s, %s, %s](%q, %s, func(values map[%s]%s) error { _, err := SizeMapBody(values, %s, %s); return err }, func(left, right map[%s]%s) bool { return %s })", structName, keyType, valueType, label, ref, keyType, valueType, keyCallback, sizeValue, keyType, valueType, mapValueEq)
 	case field.Type.Name == "text" && !isTplList(field.Type):
 		return fmt.Sprintf("TextField[%s](%q, %s)", structName, label, ref)
 	case field.Type.Name == "bin" && !isTplList(field.Type):
@@ -128,6 +141,9 @@ func (g *GoGenerator) goStructFieldMetaExpr(structName string, field TplStructFi
 
 func (g *GoGenerator) goListElemType(t TplType) string {
 	t = tplElement(t)
+	if t.Kind == TplKindMap || t.Kind == TplKindList {
+		return g.getGoType(t)
+	}
 	switch {
 	case t.Kind == TplKindStruct:
 		return "*" + PascalCase(t.Name)
@@ -139,6 +155,13 @@ func (g *GoGenerator) goListElemType(t TplType) string {
 }
 
 func (g *GoGenerator) goListValidateExpr(t TplType) string {
+	if isTplList(t) {
+		elem := tplElement(t)
+		if elem.Kind == TplKindMap || elem.Kind == TplKindList {
+			itemSize := g.mapValueSizeBody(elem, "item")
+			return fmt.Sprintf("func(values %s) error { state, err := ListCountState(len(values)); if err != nil || state == 0 { return err }; _, err = SizeValueList(values, func(item %s) (int, error) { %s }); return err }", g.getGoType(t), g.getGoType(elem), itemSize)
+		}
+	}
 	t = tplElement(t)
 	switch {
 	case t.Kind == TplKindStruct:
@@ -160,6 +183,12 @@ func (g *GoGenerator) goListValidateExpr(t TplType) string {
 }
 
 func (g *GoGenerator) goListEqExpr(t TplType) string {
+	if isTplList(t) {
+		elem := tplElement(t)
+		if elem.Kind == TplKindMap || elem.Kind == TplKindList {
+			return fmt.Sprintf("func(a, b %s) bool { return slices.EqualFunc(a, b, func(left, right %s) bool { return %s }) }", g.getGoType(t), g.getGoType(elem), g.goValueEqExpr(elem, "left", "right"))
+		}
+	}
 	t = tplElement(t)
 	switch {
 	case t.Kind == TplKindStruct:

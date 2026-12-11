@@ -207,6 +207,8 @@ describe("generated map codecs", () => {
         first.objects = new Map([["sim", firstObject]]);
         first.binaries = new Map([["payload", new Uint8Array([1, 2, 3])]]);
         first.operators = new Map([["primary", SimOperator.Yd]]);
+        first.listMaps = [new Map([[1, "one"], [2, "two"]]), new Map()];
+        first.listLists = [[1, 2], [], [3]];
         const second = newMapFixture();
         second.values = new Map([["中", 3], ["a", 1], ["z", 9]]);
         second.byStatus = new Map([[SimOperator.Zz, "telecom"], [SimOperator.Yd, "mobile"]]);
@@ -217,6 +219,8 @@ describe("generated map codecs", () => {
         second.objects = new Map([["sim", secondObject]]);
         second.binaries = new Map([["payload", new Uint8Array([1, 2, 3])]]);
         second.operators = new Map([["primary", SimOperator.Yd]]);
+        second.listMaps = [new Map([[2, "two"], [1, "one"]]), new Map()];
+        second.listLists = [[1, 2], [], [3]];
         const firstBuf = new Buffer();
         const secondBuf = new Buffer();
         assert.equal(setMapFixture(firstBuf, first), undefined);
@@ -258,6 +262,16 @@ describe("generated map codecs", () => {
         overflowValue.values = values255;
         const overflowErr = setMapFixture(new Buffer(), overflowValue);
         assert.match(overflowErr?.message ?? "", /255|count/i);
+    });
+
+    test("single normalized enum map key remains equal after roundtrip", () => {
+        const original = newMapFixture();
+        original.byStatus = new Map([[0 as SimOperator, "default"]]);
+        const buf = new Buffer();
+        assert.equal(setMapFixture(buf, original), undefined);
+        const [decoded, err] = getMapFixture(new Buffer(buf.bytes));
+        assert.equal(err, undefined);
+        assert.equal(eqMapFixture(original, decoded), true);
     });
 
     test("existing scalar and enum list wire bytes remain stable", () => {

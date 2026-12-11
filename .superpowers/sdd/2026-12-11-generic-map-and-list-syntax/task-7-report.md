@@ -158,3 +158,42 @@ tsc --noEmit --strict --allowImportingTsExtensions --target es2022 --module esne
 ```
 
 It used the same temporary cached `@types/node` symlink approach documented above. `git diff --check` passed.
+
+## Final whole-branch fixes
+
+The final review found five gaps in the completed branch. Struct fields whose list element is a map or another list now use recursive value-list codecs in Go and TypeScript. Go and TypeScript map equality now compares normalized enum keys, including the default enum value after a roundtrip. Documentation renders recursive `list<T>` and `map<K,V>` types and emits valid Go and TypeScript map examples. Parser tests reject malformed generic delimiters and argument counts. Semantic resolution tests reject struct-reference cycles hidden beneath a map value.
+
+TDD evidence for recursive struct list fields: with the new fixture fields present, Go generation failed because a `[]map[uint8]string` field produced an inferred `[]map[any]any` value. After adding recursive value-list codec generation, the Go fixture compiles and its nested list/map roundtrip test passes.
+
+TDD evidence for normalized enum map-key equality: before the fix, the Go and TypeScript single-key roundtrip checks failed because source enum key `0` decoded as normalized default `0x2`, and generated equality reported false. The focused checks pass with normalized-key comparison.
+
+TDD evidence for documentation rendering: before the fix, the generic-type documentation test failed because the nested type was not rendered as `list<map<text,u32>>`. The focused documentation test passes with recursive generic rendering and valid container examples.
+
+Final verification on the working tree passed:
+
+```text
+go test ./...
+?   sb  [no test files]
+ok  sb/fixtures/go/sb
+ok  sb/internal
+```
+
+```text
+node --test fixtures/ts/sb
+ℹ tests 91
+ℹ pass 91
+ℹ fail 0
+```
+
+```text
+go test ./internal -run 'Test(ParseMalformedGenericTypesRejected|ResolveRejectsStructRefCycles|RenderDocUsesGenericTypesAndContainerExamples|FixturesAreUpToDate)$' -count=1
+ok  sb/internal
+```
+
+The strict TypeScript check passed with the temporary cached `@types/node` symlink, which was removed after the command:
+
+```text
+tsc --noEmit --strict --allowImportingTsExtensions --target es2022 --module esnext --moduleResolution bundler --types node fixtures/ts/sb/*.ts
+```
+
+`git diff --check` passed. The final whole-branch fixes are pending a scoped commit.

@@ -19,10 +19,18 @@ func (g *GoGenerator) goValueEqExpr(t TplType, left, right string) string {
 		return fmt.Sprintf("slices.EqualFunc(%s, %s, func(leftItem, rightItem %s) bool { return %s })", left, right, g.getGoType(element), g.goValueEqExpr(element, "leftItem", "rightItem"))
 	case t.Kind == TplKindMap && t.Key != nil && t.Value != nil:
 		equal := g.goValueEqExpr(*t.Value, "leftItem", "rightItem")
-		return fmt.Sprintf("func() bool { if len(%s) != len(%s) { return false }; for key, leftItem := range %s { rightItem, ok := %s[key]; if !ok || !(%s) { return false } }; return true }()", left, right, left, right, equal)
+		keyEqual := g.goMapKeyEqExpr(*t.Key, "leftKey", "rightKey")
+		return fmt.Sprintf("func() bool { if len(%s) != len(%s) { return false }; for leftKey, leftItem := range %s { matched := false; for rightKey, rightItem := range %s { if %s { if matched || !(%s) { return false }; matched = true } }; if !matched { return false } }; return true }()", left, right, left, right, keyEqual, equal)
 	default:
 		return fmt.Sprintf("%s == %s", left, right)
 	}
+}
+
+func (g *GoGenerator) goMapKeyEqExpr(t TplType, left, right string) string {
+	if t.Kind == TplKindEnum {
+		return fmt.Sprintf("%s(%s) == %s(%s)", g.enumNormalizeName(PascalCase(t.Name)), left, g.enumNormalizeName(PascalCase(t.Name)), right)
+	}
+	return fmt.Sprintf("%s == %s", left, right)
 }
 
 func (g *GoGenerator) mapFieldSizeCallbacks(t TplType) (string, string) {

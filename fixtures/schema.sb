@@ -116,6 +116,8 @@ MapFixture {
     objects map<text, SimInfo>
     binaries map<text, bin>
     operators map<text, SimOperator>
+    list_maps list<map<u8, text>>
+    list_lists list<list<u32>>
 }
 
 SimInfo{

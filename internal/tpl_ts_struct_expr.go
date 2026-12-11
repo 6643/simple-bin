@@ -49,8 +49,8 @@ func (g *TsGenerator) tsFieldMetaExpr(structName string, field TplStructField) s
 	label := PascalCase(field.Name)
 	t := field.Type
 	if t.Kind == TplKindMap {
-		return fmt.Sprintf("rm.mapField<%s, %s, %s>(%q, %q, %s, %s, %s, %s, %s, %s)", structName, g.tsQualifiedType(*t.Key), g.tsQualifiedType(*t.Value), key, label,
-			g.tsMapSizeCallback(*t.Key), g.tsMapValueSizeCallback(*t.Value), g.tsMapSetCallback(*t.Value), g.tsMapGetCallback(*t.Key), g.tsMapGetCallback(*t.Value), g.tsMapEqCallback(*t.Value))
+		return fmt.Sprintf("rm.mapField<%s, %s, %s>(%q, %q, %s, %s, %s, %s, %s, %s, %s)", structName, g.tsQualifiedType(*t.Key), g.tsQualifiedType(*t.Value), key, label,
+			g.tsMapSizeCallback(*t.Key), g.tsMapValueSizeCallback(*t.Value), g.tsMapSetCallback(*t.Value), g.tsMapGetCallback(*t.Key), g.tsMapGetCallback(*t.Value), g.tsMapKeyEqCallback(*t.Key), g.tsMapEqCallback(*t.Value))
 	}
 	elem := tplElement(t)
 	typeName := PascalCase(elem.Name)
@@ -79,6 +79,8 @@ func (g *TsGenerator) tsFieldMetaExpr(structName string, field TplStructField) s
 		return fmt.Sprintf("rm.zeroListField<%s, %s>(%q, %q, %s, rt.%s, rt.%s, %s)", structName, tsType, key, label, g.primitiveDefault(elem.Name), g.primitiveGetter(elem.Name), g.primitiveSetter(elem.Name), g.primitiveEq(elem.Name))
 	case isTplList(t) && elem.Kind == TplKindEnum:
 		return fmt.Sprintf("rm.defaultListField<%s, %s>(%q, %q, Default%s, get%sListBody, set%sListBody, (item) => IsAssignable%s(item as any) ? undefined : new Error(`非法枚举值: ${item as any}`), (item) => IsDefault%s(item as any), (left, right) => Normalize%s(left as any) === Normalize%s(right as any))", structName, typeName, key, label, typeName, typeName, typeName, typeName, typeName, typeName, typeName)
+	case isTplList(t) && (elem.Kind == TplKindMap || elem.Kind == TplKindList):
+		return fmt.Sprintf("rm.recursiveListField<%s, %s>(%q, %q, %s, %s, %s, %s)", structName, g.tsQualifiedType(elem), key, label, g.tsMapValueSizeCallback(elem), g.tsMapSetCallback(elem), g.tsMapGetCallback(elem), g.tsMapEqCallback(elem))
 	default:
 		return fmt.Sprintf("rm.defaultListField<%s, %s>(%q, %q, new%s, get%sListBody, set%sListBody, validate%s, isZero%s, eq%s)", structName, typeName, key, label, typeName, typeName, typeName, typeName, typeName, typeName)
 	}

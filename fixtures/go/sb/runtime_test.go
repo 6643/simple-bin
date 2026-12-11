@@ -352,6 +352,8 @@ func TestMapFixtureCanonicalOrderingAndNestedValues(t *testing.T) {
 		Objects:   map[string]*SimInfo{"sim": {Id: 12, Title: "nested struct"}},
 		Binaries:  map[string][]byte{"payload": {1, 2, 3}},
 		Operators: map[string]SimOperator{"primary": SimOperatorYd},
+		ListMaps:  []map[uint8]string{{1: "one", 2: "two"}, {}},
+		ListLists: [][]uint32{{1, 2}, {}, {3}},
 	}
 	second := &MapFixture{
 		Values:   map[string]uint32{"中": 3, "a": 1, "z": 9},
@@ -362,6 +364,8 @@ func TestMapFixtureCanonicalOrderingAndNestedValues(t *testing.T) {
 		Objects:   map[string]*SimInfo{"sim": {Title: "nested struct", Id: 12}},
 		Binaries:  map[string][]byte{"payload": {1, 2, 3}},
 		Operators: map[string]SimOperator{"primary": SimOperatorYd},
+		ListMaps:  []map[uint8]string{{2: "two", 1: "one"}, {}},
+		ListLists: [][]uint32{{1, 2}, {}, {3}},
 	}
 	var firstBuf, secondBuf bytes.Buffer
 	if err := SetMapFixture(&firstBuf, first); err != nil {
@@ -412,6 +416,21 @@ func TestMapFixtureRejectsNormalizedEnumKeyCollision(t *testing.T) {
 	value := &MapFixture{ByStatus: map[SimOperator]string{0: "normalized", SimOperatorZz: "canonical"}}
 	if err := SetMapFixture(&bytes.Buffer{}, value); err == nil {
 		t.Fatal("normalized enum key collision was accepted")
+	}
+}
+
+func TestMapFixtureEnumDefaultKeyEqualityAfterRoundTrip(t *testing.T) {
+	value := &MapFixture{ByStatus: map[SimOperator]string{0: "default"}}
+	var buf bytes.Buffer
+	if err := SetMapFixture(&buf, value); err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := ReadMapFixture(bytes.NewBuffer(buf.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !EqMapFixture(value, decoded) {
+		t.Fatalf("enum key equality changed after normalization: %#v", decoded.ByStatus)
 	}
 }
 

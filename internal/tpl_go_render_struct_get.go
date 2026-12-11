@@ -11,7 +11,7 @@ func (g *GoGenerator) renderStructGet(w *sourceWriter, st TplStruct, structName,
 			w.Linef("\treuse%s := %s", fieldName, ref)
 		case field.Type.Kind == TplKindBase && !isTplList(field.Type) && field.Type.Name == "bin":
 			w.Linef("\treuse%s := %s", fieldName, ref)
-		case isTplList(field.Type):
+		case isTplList(field.Type) && !g.isRecursiveValueList(field.Type):
 			w.Linef("\treuse%s := %s", fieldName, ref)
 		}
 	}
@@ -62,6 +62,15 @@ func (g *GoGenerator) renderStructGet(w *sourceWriter, st TplStruct, structName,
 		case isTplList(field.Type) && tplElement(field.Type).Kind == TplKindBase:
 			w.Linef("\tvalue%s, err := %s", fieldName, g.listGetReuseExpr(field.Type, CamelCase(fieldName)+"State", "reuse"+fieldName))
 			w.Linef("\tif err != nil { return fmt.Errorf(\"Get%s %s: %%w\", err) }", structName, fieldName)
+			w.Linef("\t%s = value%s", ref, fieldName)
+		case g.isRecursiveValueList(field.Type):
+			elem := tplElement(field.Type)
+			w.Linef("\tvalue%s := make(%s, 0)", fieldName, g.getGoType(field.Type))
+			w.Linef("\tif %sState != 0 {", CamelCase(fieldName))
+			w.Linef("\t\tcount, err := GetU8(buf); if err != nil { return fmt.Errorf(\"Get%s %s: %%w\", err) }", structName, fieldName)
+			w.Linef("\t\tif count == 0 { return fmt.Errorf(\"Get%s %s: non-empty list has zero count\") }", structName, fieldName)
+			w.Linef("\t\tvalue%s, err = GetValueList(buf, int(count), func(itemBuf *bytes.Buffer) (%s, error) { %s }); if err != nil { return fmt.Errorf(\"Get%s %s: %%w\", err) }", fieldName, g.getGoType(elem), g.mapGetBody(elem, "itemBuf"), structName, fieldName)
+			w.Line("\t}")
 			w.Linef("\t%s = value%s", ref, fieldName)
 		case isTplList(field.Type) && tplElement(field.Type).Kind == TplKindStruct:
 			typeName := PascalCase(tplElement(field.Type).Name)

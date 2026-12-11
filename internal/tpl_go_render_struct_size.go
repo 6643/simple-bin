@@ -27,6 +27,10 @@ func (g *GoGenerator) renderStructSize(w *sourceWriter, st TplStruct, structName
 			w.Linef("\t%s, err := %s", sizeVar, g.listSizeExpr(field.Type, ref))
 			w.Linef("\tif err != nil { return 0, fmt.Errorf(\"Size%s %s: %%w\", err) }", structName, fieldName)
 			w.Linef("\tsize += %s", sizeVar)
+		case g.isRecursiveValueList(field.Type):
+			w.Linef("\t%s, err := %s", sizeVar, g.recursiveValueListSizeExpr(field.Type, ref))
+			w.Linef("\tif err != nil { return 0, fmt.Errorf(\"Size%s %s: %%w\", err) }", structName, fieldName)
+			w.Linef("\tsize += %s", sizeVar)
 		case isTplList(field.Type) && tplElement(field.Type).Kind == TplKindStruct:
 			typeName := PascalCase(tplElement(field.Type).Name)
 			w.Linef("\t%s, err := size%sListBody(%s)", sizeVar, typeName, ref)

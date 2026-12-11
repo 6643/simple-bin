@@ -129,6 +129,11 @@ func TestResolveRejectsStructRefCycles(t *testing.T) {
 			schema: "Node {\n  kids list<Node>\n}\n",
 			want:   "Node -> Node",
 		},
+		{
+			name:   "recursion through map value",
+			schema: "Node {\n  kids map<text, list<Node>>\n}\n",
+			want:   "Node -> Node",
+		},
 	}
 
 	for _, tc := range cases {

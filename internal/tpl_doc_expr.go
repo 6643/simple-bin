@@ -25,17 +25,17 @@ func renderDocType(t TplType) string {
 	switch t.Kind {
 	case TplKindList:
 		if t.Element == nil {
-			return "[]"
+			return "list<any>"
 		}
-		return "[" + renderDocType(*t.Element) + "]"
+		return "list<" + renderDocType(*t.Element) + ">"
 	case TplKindMap:
 		if t.Key == nil || t.Value == nil {
-			return "map"
+			return "map<any,any>"
 		}
-		return "map[" + renderDocType(*t.Key) + "," + renderDocType(*t.Value) + "]"
+		return "map<" + renderDocType(*t.Key) + "," + renderDocType(*t.Value) + ">"
 	}
 	if isTplList(t) {
-		return "[" + t.Name + "]"
+		return "list<" + t.Name + ">"
 	}
 	return t.Name
 }
@@ -52,6 +52,9 @@ func renderGoExampleArgs(args []TplApiArg) string {
 }
 
 func renderGoExampleValue(t TplType) string {
+	if t.Kind == TplKindMap {
+		return gMapType(t) + "(nil)"
+	}
 	if isTplList(t) || t.Kind == TplKindStruct {
 		return "nil"
 	}
@@ -69,6 +72,63 @@ func renderGoExampleValue(t TplType) string {
 	}
 }
 
+func gMapType(t TplType) string {
+	if t.Key == nil || t.Value == nil {
+		return "map[any]any"
+	}
+	return "map[" + goDocType(*t.Key) + "]" + goDocType(*t.Value)
+}
+
+func goDocType(t TplType) string {
+	if t.Kind == TplKindList {
+		if t.Element == nil {
+			return "[]any"
+		}
+		return "[]" + goDocType(*t.Element)
+	}
+	if t.Kind == TplKindMap {
+		return gMapType(t)
+	}
+	if t.Kind == TplKindStruct {
+		return "*" + PascalCase(t.Name)
+	}
+	if t.Kind == TplKindEnum {
+		return PascalCase(t.Name)
+	}
+	return goBaseType(t.Name)
+}
+
+func goBaseType(name string) string {
+	switch name {
+	case "text":
+		return "string"
+	case "bin":
+		return "[]byte"
+	case "i8":
+		return "int8"
+	case "u8":
+		return "uint8"
+	case "i16":
+		return "int16"
+	case "u16":
+		return "uint16"
+	case "i32":
+		return "int32"
+	case "u32":
+		return "uint32"
+	case "i64":
+		return "int64"
+	case "u64":
+		return "uint64"
+	case "f32":
+		return "float32"
+	case "f64":
+		return "float64"
+	default:
+		return name
+	}
+}
+
 func renderTsExampleArgs(args []TplApiArg) string {
 	parts := make([]string, 0, len(args))
 	for _, arg := range args {
@@ -78,6 +138,9 @@ func renderTsExampleArgs(args []TplApiArg) string {
 }
 
 func renderTsExampleValue(t TplType) string {
+	if t.Kind == TplKindMap {
+		return "new Map()"
+	}
 	if isTplList(t) {
 		return "[]"
 	}

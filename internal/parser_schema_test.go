@@ -61,6 +61,21 @@ func TestParseOldListSyntaxRejected(t *testing.T) {
 	}
 }
 
+func TestParseMalformedGenericTypesRejected(t *testing.T) {
+	for _, source := range []string{
+		"S {\n  a list<text\n}\n",
+		"S {\n  a map<text>\n}\n",
+		"S {\n  a map<text,u8,u16>\n}\n",
+		"S {\n  a list<text>>\n}\n",
+	} {
+		t.Run(source, func(t *testing.T) {
+			if _, err := NewParser(New(source)).ParseSchema(); err == nil {
+				t.Fatalf("accepted malformed generic schema %q", source)
+			}
+		})
+	}
+}
+
 func TestParseSchemaMissingBrace(t *testing.T) {
 	input := `User { id u32`
 	l := New(input)
