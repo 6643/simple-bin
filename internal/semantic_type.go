@@ -63,7 +63,7 @@ func validMapKey(t IRType) bool {
 	if t.Kind == IRKindEnum {
 		return true
 	}
-	return t.Kind == IRKindBase && (t.Name == "i8" || t.Name == "u8" || t.Name == "i16" || t.Name == "u16" || t.Name == "i32" || t.Name == "u32" || t.Name == "i64" || t.Name == "u64" || t.Name == "text")
+	return t.Kind == IRKindBase && (t.Name == "i8" || t.Name == "u8" || t.Name == "i16" || t.Name == "u16" || t.Name == "i32" || t.Name == "u32" || t.Name == "i64" || t.Name == "u64" || t.Name == "text" || t.Name == "bool")
 }
 
 func irTypeDisplayName(t IRType) string {

@@ -38,8 +38,23 @@ func TestResolveRecursiveContainerTypes(t *testing.T) {
 	}
 }
 
+func TestResolveAcceptsApprovedMapKeys(t *testing.T) {
+	keyNames := []string{"bool", "i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "text", "Status"}
+	fields := make([]Field, 0, len(keyNames))
+	for _, name := range keyNames {
+		fields = append(fields, Field{Name: "value_" + name, Type: mapType(namedType(name), namedType("u8"))})
+	}
+	schema := &Schema{
+		Enums:   []Enum{{Name: "Status", Members: []EnumMemberRaw{{Name: "Ok"}}}},
+		Structs: []Struct{{Name: "Item", Fields: fields}},
+	}
+	if _, err := Resolve(schema); err != nil {
+		t.Fatalf("Resolve rejected approved map key: %v", err)
+	}
+}
+
 func TestResolveRejectsUnsupportedMapKeys(t *testing.T) {
-	keys := []TypeRef{namedType("f64"), namedType("bin"), namedType("Item"), listType(namedType("u8")), mapType(namedType("text"), namedType("u8"))}
+	keys := []TypeRef{namedType("f32"), namedType("f64"), namedType("bin"), namedType("Item"), listType(namedType("u8")), mapType(namedType("text"), namedType("u8"))}
 	for _, key := range keys {
 		_, err := Resolve(&Schema{Structs: []Struct{{Name: "Item", Fields: []Field{{Name: "value", Type: mapType(key, namedType("u8"))}}}}})
 		if err == nil {

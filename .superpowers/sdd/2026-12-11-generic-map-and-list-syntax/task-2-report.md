@@ -20,3 +20,22 @@ Implemented recursive semantic and template types with list/map child pointers. 
 ## Concern
 
 Fixture synchronization remains pending until the separate fixture migration updates legacy `[T]` schemas to generic `list<T>` syntax.
+
+## Reviewer round 1 fixes
+
+- Restored parser rejection of legacy `[T]` syntax and strengthened `TestParseOldListSyntaxRejected` to check the deprecation error.
+- Added `bool` to the approved map-key set.
+- Added a positive map-key matrix for `bool`, all signed and unsigned integer widths, `text`, and a declared enum. Rejection cases cover `f32`, `f64`, `bin`, structs, lists, and maps.
+- Exact focused test output:
+
+```text
+$ go test ./internal -run 'Test(ParseOldListSyntaxRejected|ResolveRecursiveContainerTypes|ResolveRejectsUnsupportedMapKeys|ResolveRejectsNilInContainer|ResolveRejectsCyclesThroughContainers)$' -count=1
+ok   sb/internal 0.004s
+```
+
+- Positive map-key matrix output:
+
+```text
+$ go test ./internal -run 'TestResolveAcceptsApprovedMapKeys$' -count=1
+ok   sb/internal 0.005s
+```

@@ -56,6 +56,8 @@ func TestParseOldListSyntaxRejected(t *testing.T) {
 	p := NewParser(New("User {\nitems [text]\n}"))
 	if _, err := p.ParseSchema(); err == nil {
 		t.Fatal("expected old list syntax to be rejected")
+	} else if !strings.Contains(err.Error(), "旧数组类型语法已废弃") {
+		t.Fatalf("unexpected old list syntax error: %v", err)
 	}
 }
 
