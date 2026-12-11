@@ -1,4 +1,5 @@
-import { Buffer, Err, StateZero, StateU8, getU8, setU8, errU } from "./runtime_base.ts"
+import { Buffer, StateZero, StateU8, getU8, setU8, errU } from "./runtime_base.ts"
+import type { Err } from "./runtime_base.ts"
 
 export const sizeMapBody = <K, V>(values: Map<K, V>, encodeKey: (key: K) => [Uint8Array, Err], sizeValue: (value: V) => [number, Err]): [number, Err] => {
     if (!(values instanceof Map)) return [0, new Error("value is not Map")];
@@ -43,7 +44,7 @@ export const setMapBody = <K, V>(buf: Buffer, values: Map<K, V>, encodeKey: (key
     if (err !== undefined) return err;
     for (let i = 0; i < entries.length; i++) {
         err = errU(buf.write(entries[i].key));
-        if (err === null) err = setValue(buf, entries[i].value);
+        if (err === undefined) err = setValue(buf, entries[i].value);
         if (err !== undefined && err !== null) { buf.rewindWrite(start); return new Error(`map[${i}]: ${err.message}`); }
     }
     return undefined;

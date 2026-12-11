@@ -64,3 +64,69 @@ tsc --noEmit --strict --allowImportingTsExtensions --target ES2022 --module Node
 ```
 
 Output: no diagnostics, exit status 0.
+
+## Fix round 1
+
+Corrected the runtime success check in `setMapBody`. `buf.write` is normalized by `errU`, so success is `undefined`, and map value callbacks now run after each key write. Added explicit binary value callbacks using `binState`, `setBin`, and `getBin`. Added executable Node tests over the actual rendered runtime modules and generated package. They cover sorted map output, scalar/text/bin round trips, nested list/map values, duplicate decoded keys, encoded-key collisions, truncated input, struct-field map encoding, nullable struct map values, and direct RPC map encoding.
+
+The first executable runtime run was red:
+
+```text
+go test ./internal -run '^TestTsRuntimeMapBodyBehavior$'
+```
+
+Output included the following failures from Node `v26.15.0`:
+
+```text
+✖ map body writes values and sorts canonical encoded keys
+✖ map body round trips text and binary values
+✖ map body round trips recursive list and map values
+✖ map body rejects duplicate decoded keys and encoded-key collisions
+✔ map body reports truncated input
+ℹ tests 5
+ℹ pass 1
+ℹ fail 4
+FAIL sb/internal
+```
+
+After the fixes, executable generated runtime and package tests passed:
+
+```text
+go test ./internal -run 'TestTs(RuntimeMapBodyBehavior|GeneratedMapCodecsRunInNode)$' -count=1 -v
+```
+
+Output:
+
+```text
+=== RUN   TestTsRuntimeMapBodyBehavior
+--- PASS: TestTsRuntimeMapBodyBehavior
+=== RUN   TestTsGeneratedMapCodecsRunInNode
+    strict TypeScript output: no diagnostics, exit status 0
+    Node TypeScript output:
+        ✔ generated struct map fields round trip scalar, text, bin, and recursive values
+        ✔ generated direct RPC map codecs round trip binary and recursive list values
+        ℹ tests 2
+        ℹ pass 2
+        ℹ fail 0
+--- PASS: TestTsGeneratedMapCodecsRunInNode
+PASS
+ok sb/internal
+```
+
+The strict typecheck ran inside `TestTsGeneratedMapCodecsRunInNode` with the generated package at `/tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb` and this exact command:
+
+```text
+/home/_/.local/share/vite-plus/bin/tsc --noEmit --strict --allowImportingTsExtensions --target ES2022 --module NodeNext --moduleResolution NodeNext /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/_.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/enum.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/rpc.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/runtime_base.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/runtime_bin.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/runtime_core.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/runtime_enum.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/runtime_header.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/runtime_list.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/runtime_map.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/runtime_meta.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/runtime_struct.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/runtime_text.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/struct_inventory.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/struct_item.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/type.ts
+```
+
+Output: no diagnostics, exit status 0.
+
+The required focused generator commands were rerun after the fix:
+
+```text
+go test ./internal -run 'TestTsGeneratorWritesRecursiveMapCodec$' -count=1
+ok sb/internal 0.005s
+
+go test ./internal -run 'Test(TsGeneratorWritesRecursiveMapCodec|ValidateTsPackage)' -count=1
+ok sb/internal 0.006s
+```

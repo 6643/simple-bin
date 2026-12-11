@@ -34,6 +34,8 @@ func (g *TsGenerator) tsMapSetValue(t TplType, buf, value string) string {
 		return fmt.Sprintf("set%s(%s, %s ?? new%s())", PascalCase(t.Name), buf, value, PascalCase(t.Name))
 	case t.Name == "text":
 		return fmt.Sprintf("(() => { const [state, err] = rt.textState(%s); if (err !== null) return rt.errU(err); const err0 = rt.setU8(%s, state); return err0 === null ? rt.errU(rt.setText(%s, state, %s)) : rt.errU(err0) })()", value, buf, buf, value)
+	case t.Name == "bin":
+		return fmt.Sprintf("(() => { if (!(%s instanceof Uint8Array)) return new Error(\"value is not Uint8Array\"); const [state, err] = rt.binState(%s.byteLength); if (err !== null) return rt.errU(err); const err0 = rt.setU8(%s, state); return err0 === null ? rt.errU(rt.setBin(%s, state, %s)) : rt.errU(err0) })()", value, value, buf, buf, value)
 	case t.Name == "bool":
 		return fmt.Sprintf("typeof %s !== \"boolean\" ? new Error(\"value is not boolean\") : rt.errU(rt.setU8(%s, %s ? 1 : 0))", value, buf, value)
 	default:
@@ -57,6 +59,8 @@ func (g *TsGenerator) tsMapGetValue(t TplType, buf string) string {
 		return fmt.Sprintf("read%s(%s)", PascalCase(t.Name), buf)
 	case t.Name == "text":
 		return fmt.Sprintf("(() => { const [state, err] = rt.getU8(%s); return err !== null ? [\"\", rt.errU(err)] : rt.resultU(...rt.getText(%s, state)) })()", buf, buf)
+	case t.Name == "bin":
+		return fmt.Sprintf("(() => { const [state, err] = rt.getU8(%s); return err !== null ? [new Uint8Array(0), rt.errU(err)] : rt.resultU(...rt.getBin(%s, state)) })()", buf, buf)
 	case t.Name == "bool":
 		return fmt.Sprintf("(() => { const [value, err] = rt.getU8(%s); if (err !== null) return [false, rt.errU(err)]; return value <= 1 ? [value !== 0, undefined] : [false, new Error(`invalid bool: ${value}`)] })()", buf)
 	default:
