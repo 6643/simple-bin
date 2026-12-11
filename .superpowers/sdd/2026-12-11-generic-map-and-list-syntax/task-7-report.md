@@ -91,4 +91,4 @@ go run . -go /tmp/simple-bin-task7-demo/go -ts /tmp/simple-bin-task7-demo/ts -ta
 
 ## Commit
 
-Committed Task 7 deliverables as `8ae9fbc1729f8959ed5559321c598b3d24a55449` (`docs: add generic map and list fixtures`). The working tree contains only the pre-existing untracked plan and approved spec files.
+Committed Task 7 deliverables as `9ca4d5f9b7e26fb87f5587b04442be962a02310b` (`docs: add generic map and list fixtures`). The working tree contains only the pre-existing untracked plan and approved spec files.
