@@ -12,3 +12,55 @@ Added `TestTsGeneratorWritesRecursiveMapCodec` and registered the runtime map mo
 - `go test ./internal` still fails in three existing legacy syntax cases because `fixtures/schema.sb` and the recursion-through-list test use deprecated `[T]` syntax. Parser migration is outside Task 6.
 
 Runtime map helpers do not yet have a dedicated TypeScript execution round-trip test. Static generated-package typechecking and source-level generation tests passed.
+
+## Verification evidence
+
+Red focused test command:
+
+```text
+go test ./internal -run 'TestTsGeneratorWritesRecursiveMapCodec$'
+```
+
+Output:
+
+```text
+--- FAIL: TestTsGeneratorWritesRecursiveMapCodec (0.00s)
+    tpl_ts_render_test.go:237: missing text "new Map()"
+FAIL
+FAIL    sb/internal    0.005s
+FAIL
+```
+
+Green generator command:
+
+```text
+go test ./internal -run 'TestTsGeneratorWritesRecursiveMapCodec$'
+```
+
+Output:
+
+```text
+ok      sb/internal    0.006s
+```
+
+Second command from the brief:
+
+```text
+go test ./internal -run 'Test(TsGeneratorWritesRecursiveMapCodec|ValidateTsPackage)'
+```
+
+Output:
+
+```text
+ok      sb/internal    0.006s
+```
+
+The generated strict-check package was written to `/tmp/sb-map-ts-check/sb` by the temporary `TestTemporaryGenerateMapPackage` test. That schema included enum keys, struct map values, list map values, and RPC map arguments/results. The test was removed after generation.
+
+Strict TypeScript command:
+
+```text
+tsc --noEmit --strict --allowImportingTsExtensions --target ES2022 --module NodeNext --moduleResolution NodeNext $(rg --files /tmp/sb-map-ts-check/sb -g '*.ts' -g '!*.test.ts')
+```
+
+Output: no diagnostics, exit status 0.
