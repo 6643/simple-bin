@@ -20,7 +20,38 @@ Implemented Go RPC map arguments/results and recursive direct list/map values. C
 
 ## TDD evidence
 
-Added RPC map and recursive-container cases before implementation. The first focused run failed during generation with invalid generated source because the direct map codec was missing. After adding direct codecs, the focused test passed. A later intermediate focused run exposed missing generated `fmt` imports and an incorrect callback buffer reference. Both were fixed before the final passing run.
+Added RPC map and recursive-container cases before implementation. To reproduce RED, I created an isolated worktree at `cdd9b7d` and copied the current `internal/tpl_go_render_test.go` into it. The test then failed because direct map RPC generation emitted invalid source.
+
+RED command:
+
+```text
+go test ./internal -run '^TestGoGeneratorWritesRecursiveMapFieldCodec$'
+```
+
+Observed RED output:
+
+```text
+--- FAIL: TestGoGeneratorWritesRecursiveMapFieldCodec (0.01s)
+    tpl_go_render_test.go:38: generate Go: api._.go: 生成源码语法错误: api._.go:36:19: expected ')', found ',' (and 1 more errors)
+FAIL
+FAIL	sb/internal	0.013s
+```
+
+After implementation, I ran the same command in the current worktree.
+
+GREEN command:
+
+```text
+go test ./internal -run '^TestGoGeneratorWritesRecursiveMapFieldCodec$'
+```
+
+Observed GREEN output:
+
+```text
+ok   sb/internal (cached)
+```
+
+A later intermediate focused run exposed missing generated `fmt` imports and an incorrect callback buffer reference. Both were fixed before the final passing run.
 
 ## Review notes
 
