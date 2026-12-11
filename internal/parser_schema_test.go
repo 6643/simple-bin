@@ -25,6 +25,40 @@ func TestParseSchema(t *testing.T) {
 	}
 }
 
+func TestParseRecursiveGenericTypes(t *testing.T) {
+	input := "User {\n" +
+		"a list<text>\n" +
+		"b map<text, u32>\n" +
+		"c list<\n map<text,\n u32>\n>\n" +
+		"}\n"
+	p := NewParser(New(input))
+	s, err := p.ParseSchema()
+	if err != nil {
+		t.Fatalf("ParseSchema failed: %v", err)
+	}
+	fields := s.Structs[0].Fields
+	if fields[0].Type.Kind != TypeRefList || fields[0].Type.Element == nil || fields[0].Type.Element.Name != "text" {
+		t.Fatalf("unexpected list type: %+v", fields[0].Type)
+	}
+	if fields[1].Type.Kind != TypeRefMap || fields[1].Type.Key.Name != "text" || fields[1].Type.Value.Name != "u32" {
+		t.Fatalf("unexpected map type: %+v", fields[1].Type)
+	}
+	nested := fields[2].Type
+	if nested.Kind != TypeRefList || nested.Element == nil || nested.Element.Kind != TypeRefMap {
+		t.Fatalf("unexpected nested type: %+v", nested)
+	}
+	if nested.Element.Key.Name != "text" || nested.Element.Value.Name != "u32" {
+		t.Fatalf("unexpected nested map members: %+v", *nested.Element)
+	}
+}
+
+func TestParseOldListSyntaxRejected(t *testing.T) {
+	p := NewParser(New("User {\nitems [text]\n}"))
+	if _, err := p.ParseSchema(); err == nil {
+		t.Fatal("expected old list syntax to be rejected")
+	}
+}
+
 func TestParseSchemaMissingBrace(t *testing.T) {
 	input := `User { id u32`
 	l := New(input)

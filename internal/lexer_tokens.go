@@ -23,6 +23,15 @@ const (
 	TokenEllipsis // ...
 	TokenDot      // .
 	TokenArrow    // =>
+	TokenLAngle   // <
+	TokenRAngle   // >
+)
+
+// These aliases keep the delimiter names easy to discover for callers that
+// describe them as less-than and greater-than tokens.
+const (
+	TokenLess    = TokenLAngle
+	TokenGreater = TokenRAngle
 )
 
 // Token 是词法结果。

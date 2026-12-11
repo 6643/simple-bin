@@ -68,6 +68,10 @@ func (l *Lexer) NextToken() Token {
 		return l.advance(TokenComma, ",")
 	case '.':
 		return l.advance(TokenDot, ".")
+	case '<':
+		return l.advance(TokenLAngle, "<")
+	case '>':
+		return l.advance(TokenRAngle, ">")
 	}
 
 	l.pos++

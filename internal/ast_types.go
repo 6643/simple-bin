@@ -1,8 +1,24 @@
 package internal
 
+// TypeRefKind 表示类型引用的语法形态。
+type TypeRefKind int
+
+const (
+	TypeRefNamed TypeRefKind = iota
+	TypeRefList
+	TypeRefMap
+)
+
 // TypeRef 表示 schema 中出现的类型引用。
 type TypeRef struct {
-	Name   string
+	Kind    TypeRefKind
+	Name    string
+	Element *TypeRef
+	Key     *TypeRef
+	Value   *TypeRef
+
+	// IsList is retained for compatibility with the pre-generic semantic and
+	// template stages. New code should inspect Kind and Element.
 	IsList bool
 }
 

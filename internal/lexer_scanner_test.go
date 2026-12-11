@@ -53,6 +53,16 @@ func TestEllipsisToken(t *testing.T) {
 	}
 }
 
+func TestLexerGenericDelimiters(t *testing.T) {
+	l := New("< >")
+	if tok := l.NextToken(); tok.Type != TokenLAngle || tok.Literal != "<" {
+		t.Fatalf("unexpected less-than token: %+v", tok)
+	}
+	if tok := l.NextToken(); tok.Type != TokenRAngle || tok.Literal != ">" {
+		t.Fatalf("unexpected greater-than token: %+v", tok)
+	}
+}
+
 func TestStandaloneCRRejected(t *testing.T) {
 	l := New("\rabc")
 	tok := l.NextToken()
