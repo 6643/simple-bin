@@ -23,6 +23,9 @@ var tsRuntimeBinSource string
 //go:embed tpl_ts_runtime_list.ts.txt
 var tsRuntimeListSource string
 
+//go:embed tpl_ts_runtime_map.ts.txt
+var tsRuntimeMapSource string
+
 //go:embed tpl_ts_runtime_meta.ts.txt
 var tsRuntimeMetaSource string
 
@@ -59,6 +62,8 @@ func renderTsRuntimeBinSource() string {
 func renderTsRuntimeListSource() string {
 	return tsRuntimeListSource
 }
+
+func renderTsRuntimeMapSource() string { return tsRuntimeMapSource }
 
 func renderTsRuntimeMetaSource() string {
 	return tsRuntimeMetaSource

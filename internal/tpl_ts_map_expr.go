@@ -1,0 +1,65 @@
+package internal
+
+import "fmt"
+
+func (g *TsGenerator) tsMapSizeCallback(t TplType) string {
+	return fmt.Sprintf("(value) => { const buf = new rt.Buffer(); const err = %s; return [buf.bytes, err] }", g.tsMapSetValue(t, "buf", "value"))
+}
+
+func (g *TsGenerator) tsMapSetCallback(t TplType) string {
+	return fmt.Sprintf("(buf, value) => %s", g.tsMapSetValue(t, "buf", "value"))
+}
+
+func (g *TsGenerator) tsMapValueSizeCallback(t TplType) string {
+	return fmt.Sprintf("(value) => { const buf = new rt.Buffer(); const err = %s; return [buf.writeOffset, err] }", g.tsMapSetValue(t, "buf", "value"))
+}
+
+func (g *TsGenerator) tsMapGetCallback(t TplType) string {
+	return fmt.Sprintf("(buf) => %s", g.tsMapGetValue(t, "buf"))
+}
+
+func (g *TsGenerator) tsMapSetValue(t TplType, buf, value string) string {
+	switch {
+	case t.Kind == TplKindMap && t.Key != nil && t.Value != nil:
+		return fmt.Sprintf("(() => { const [state, err] = rt.listCountState(%s.size); if (err !== null) return rt.errU(err); const err0 = rt.setU8(%s, state); if (err0 !== null || state === rt.StateZero) return rt.errU(err0); return rt.setMapBody(%s, %s, %s, %s) })()", value, buf, buf, value, g.tsMapSizeCallback(*t.Key), g.tsMapSetCallback(*t.Value))
+	case t.Kind == TplKindList && t.Element != nil:
+		if t.Element.Kind == TplKindMap || t.Element.Kind == TplKindList {
+			return fmt.Sprintf("(() => { const [state, err] = rt.listCountState(%s.length); if (err !== null) return rt.errU(err); const err0 = rt.setU8(%s, state); if (err0 !== null || state === rt.StateZero) return rt.errU(err0); const err1 = rt.setU8(%s, %s.length); if (err1 !== null) return rt.errU(err1); for (let i = 0; i < %s.length; i++) { const itemErr = %s; if (itemErr !== undefined) return new Error(`[${i}]: ${itemErr.message}`); } return undefined })()", value, buf, buf, value, value, g.tsMapSetValue(*t.Element, buf, fmt.Sprintf("%s[i]", value)))
+		}
+		return fmt.Sprintf("(() => { const [state, err] = rt.listCountState(%s.length); if (err !== null) return rt.errU(err); const err0 = rt.setU8(%s, state); if (err0 !== null) return rt.errU(err0); return %s })()", value, buf, g.tsDirectListSetExpr(t, value, "state", buf))
+	case t.Kind == TplKindEnum:
+		name := PascalCase(t.Name)
+		return fmt.Sprintf("!IsAssignable%s(%s as any) ? new Error(`非法枚举值: ${%s as any}`) : rt.errU(rt.setU8(%s, Normalize%s(%s as any) as any))", name, value, value, buf, name, value)
+	case t.Kind == TplKindStruct:
+		return fmt.Sprintf("set%s(%s, %s ?? new%s())", PascalCase(t.Name), buf, value, PascalCase(t.Name))
+	case t.Name == "text":
+		return fmt.Sprintf("(() => { const [state, err] = rt.textState(%s); if (err !== null) return rt.errU(err); const err0 = rt.setU8(%s, state); return err0 === null ? rt.errU(rt.setText(%s, state, %s)) : rt.errU(err0) })()", value, buf, buf, value)
+	case t.Name == "bool":
+		return fmt.Sprintf("typeof %s !== \"boolean\" ? new Error(\"value is not boolean\") : rt.errU(rt.setU8(%s, %s ? 1 : 0))", value, buf, value)
+	default:
+		return fmt.Sprintf("rt.errU(rt.%s(%s, %s as any))", g.primitiveSetter(t.Name), buf, value)
+	}
+}
+
+func (g *TsGenerator) tsMapGetValue(t TplType, buf string) string {
+	switch {
+	case t.Kind == TplKindMap && t.Key != nil && t.Value != nil:
+		return fmt.Sprintf("(() => { const [state, err] = rt.getU8(%s); if (err !== null) return [new Map(), rt.errU(err)]; const [count, countErr] = rt.getMapCount(%s, state); if (countErr !== undefined) return [new Map(), countErr]; return count === 0 ? [new Map(), undefined] : rt.getMapBody(%s, count, %s, %s) })()", buf, buf, buf, g.tsMapGetCallback(*t.Key), g.tsMapGetCallback(*t.Value))
+	case t.Kind == TplKindList && t.Element != nil:
+		if t.Element.Kind == TplKindMap || t.Element.Kind == TplKindList {
+			return fmt.Sprintf("(() => { const [state, stateErr] = rt.getU8(%s); if (stateErr !== null) return [[], rt.errU(stateErr)]; const [count, err] = rt.getListCount(%s, state); if (err !== null) return [[], rt.errU(err)]; const values: any[] = new Array(count); for (let i = 0; i < count; i++) { const [item, itemErr] = %s; if (itemErr !== undefined) return [[], new Error(`[${i}]: ${itemErr.message}`)]; values[i] = item; } return [values, undefined] })()", buf, buf, g.tsMapGetValue(*t.Element, buf))
+		}
+		return fmt.Sprintf("(() => { const [state, err] = rt.getU8(%s); if (err !== null) return [[], rt.errU(err)]; return %s })()", buf, g.tsDirectListGetExpr(t, "state", buf))
+	case t.Kind == TplKindEnum:
+		name := PascalCase(t.Name)
+		return fmt.Sprintf("(() => { const [raw, err] = rt.getU8(%s); if (err !== null) return [Default%s(), rt.errU(err)]; const value = raw as %s; return Is%s(value) ? [value, undefined] : [Default%s(), new Error(`非法枚举值: ${value}`)] })()", buf, name, name, name, name)
+	case t.Kind == TplKindStruct:
+		return fmt.Sprintf("read%s(%s)", PascalCase(t.Name), buf)
+	case t.Name == "text":
+		return fmt.Sprintf("(() => { const [state, err] = rt.getU8(%s); return err !== null ? [\"\", rt.errU(err)] : rt.resultU(...rt.getText(%s, state)) })()", buf, buf)
+	case t.Name == "bool":
+		return fmt.Sprintf("(() => { const [value, err] = rt.getU8(%s); if (err !== null) return [false, rt.errU(err)]; return value <= 1 ? [value !== 0, undefined] : [false, new Error(`invalid bool: ${value}`)] })()", buf)
+	default:
+		return fmt.Sprintf("rt.resultU(...rt.%s(%s))", g.primitiveGetter(t.Name), buf)
+	}
+}

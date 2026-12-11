@@ -122,6 +122,7 @@ func TestTsGeneratorWritesSchemaFile(t *testing.T) {
 		"runtime_text.ts",
 		"runtime_bin.ts",
 		"runtime_list.ts",
+		"runtime_map.ts",
 		"runtime_struct.ts",
 		"runtime_enum.ts",
 		"runtime_core.ts",
@@ -202,6 +203,49 @@ func TestTsGeneratorWritesSchemaFile(t *testing.T) {
 	assertNotContains(t, rpcText, "from \"./type.ts\"")
 	assertContains(t, rpcText, "from \"./runtime_core.ts\"")
 	assertNotContains(t, rpcText, "from \"./runtime_meta.ts\"")
+}
+
+func TestTsGeneratorWritesRecursiveMapCodec(t *testing.T) {
+	tmpDir := t.TempDir()
+	g := NewTsGenerator(Config{TsDir: tmpDir})
+	textType := TplType{Name: "text", Kind: TplKindBase}
+	u32Type := TplType{Name: "u32", Kind: TplKindBase}
+	statusType := TplType{Name: "status", Kind: TplKindEnum}
+	itemType := TplType{Name: "item", Kind: TplKindStruct}
+	listType := TplType{Kind: TplKindList, Element: &u32Type}
+	mapType := TplType{Kind: TplKindMap, Key: &textType, Value: &u32Type}
+	nestedType := TplType{Kind: TplKindMap, Key: &statusType, Value: &listType}
+	structMapType := TplType{Kind: TplKindMap, Key: &textType, Value: &itemType}
+	schema := &TplSchema{
+		Enums: []TplEnum{{Name: "status", Children: []TplEnumChild{{ID: 0, Name: "unknown"}, {ID: 1, Name: "ready"}}}},
+		Structs: []TplStruct{
+			{Name: "item", Fields: []TplStructField{{Name: "count", Type: u32Type}}},
+			{Name: "inventory", Fields: []TplStructField{
+				{Name: "counts", Type: mapType},
+				{Name: "nested", Type: nestedType},
+				{Name: "items", Type: structMapType},
+			}},
+		},
+		Apis: []TplApi{{Name: "map_echo", Args: []TplApiArg{{Name: "values", Type: nestedType}}, Result: mapType}},
+	}
+	if err := g.Generate(schema); err != nil {
+		t.Fatalf("generate ts failed: %v", err)
+	}
+	sbDir := filepath.Join(tmpDir, "sb")
+	structText := mustReadFile(t, filepath.Join(sbDir, "struct_inventory.ts"))
+	assertContains(t, structText, "Map<string, number>")
+	assertContains(t, structText, "Map<Status, number[]>")
+	assertContains(t, structText, "new Map()")
+	mapRuntimeText := mustReadFile(t, filepath.Join(sbDir, "runtime_map.ts"))
+	assertContains(t, mapRuntimeText, "sizeMapBody")
+	assertContains(t, mapRuntimeText, "setMapBody")
+	assertContains(t, mapRuntimeText, "getMapBody")
+	assertContains(t, structText, "rm.mapField")
+	rpcText := mustReadFile(t, filepath.Join(sbDir, "rpc.ts"))
+	assertContains(t, rpcText, "Map<Status, number[]>")
+	assertContains(t, rpcText, "Map<string, number>")
+	assertContains(t, rpcText, "setMapBody")
+	assertContains(t, rpcText, "getMapBody")
 }
 
 func TestTsGeneratorRemovesStaleManagedSchemaFiles(t *testing.T) {

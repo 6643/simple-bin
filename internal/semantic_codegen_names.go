@@ -182,6 +182,7 @@ func tsRuntimeSources() []string {
 		tsRuntimeTextSource,
 		tsRuntimeBinSource,
 		tsRuntimeListSource,
+		tsRuntimeMapSource,
 		tsRuntimeMetaSource,
 		tsRuntimeEnumSource,
 		tsRuntimeStructSource,

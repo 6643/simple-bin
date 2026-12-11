@@ -11,6 +11,9 @@ func (g *TsGenerator) fieldType(t TplType) string {
 }
 
 func (g *TsGenerator) defaultValue(t TplType) string {
+	if t.Kind == TplKindMap {
+		return "new Map()"
+	}
 	if isTplList(t) {
 		return "[]"
 	}

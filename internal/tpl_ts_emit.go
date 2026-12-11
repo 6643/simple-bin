@@ -142,6 +142,7 @@ func (g *TsGenerator) tsGeneratedFiles(schema *TplSchema) []generatedFile {
 		{RelativePath: "runtime_text.ts", Data: []byte(renderTsRuntimeTextSource()), Perm: 0644},
 		{RelativePath: "runtime_bin.ts", Data: []byte(renderTsRuntimeBinSource()), Perm: 0644},
 		{RelativePath: "runtime_list.ts", Data: []byte(renderTsRuntimeListSource()), Perm: 0644},
+		{RelativePath: "runtime_map.ts", Data: []byte(renderTsRuntimeMapSource()), Perm: 0644},
 		{RelativePath: "runtime_meta.ts", Data: []byte(renderTsRuntimeMetaSource()), Perm: 0644},
 		{RelativePath: "runtime_enum.ts", Data: []byte(renderTsRuntimeEnumSource()), Perm: 0644},
 		{RelativePath: "runtime_struct.ts", Data: []byte(renderTsRuntimeStructSource()), Perm: 0644},

@@ -28,6 +28,9 @@ func (g *TsGenerator) tsQualifiedType(t TplType) string {
 }
 
 func (g *TsGenerator) structDefaultValue(t TplType) string {
+	if t.Kind == TplKindMap {
+		return "new Map()"
+	}
 	if isTplList(t) {
 		return "[]"
 	}
@@ -45,6 +48,10 @@ func (g *TsGenerator) tsFieldMetaExpr(structName string, field TplStructField) s
 	key := CamelCase(field.Name)
 	label := PascalCase(field.Name)
 	t := field.Type
+	if t.Kind == TplKindMap {
+		return fmt.Sprintf("rm.mapField<%s, %s, %s>(%q, %q, %s, %s, %s, %s, %s)", structName, g.tsQualifiedType(*t.Key), g.tsQualifiedType(*t.Value), key, label,
+			g.tsMapSizeCallback(*t.Key), g.tsMapValueSizeCallback(*t.Value), g.tsMapSetCallback(*t.Value), g.tsMapGetCallback(*t.Key), g.tsMapGetCallback(*t.Value))
+	}
 	elem := tplElement(t)
 	typeName := PascalCase(elem.Name)
 	tsType := g.getTsType(elem)

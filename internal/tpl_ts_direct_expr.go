@@ -23,6 +23,12 @@ func (g *TsGenerator) tsDirectRead(w *sourceWriter, t TplType, target, bufVar, e
 		w.Linef("            if (err !== null) return %s;", errReturn)
 		w.Linef("            %s = value as any;", target)
 	case isTplList(t):
+		if t.Kind == TplKindList && t.Element != nil && (t.Element.Kind == TplKindMap || t.Element.Kind == TplKindList) {
+			w.Linef("            const [value, err] = %s;", g.tsMapGetValue(t, bufVar))
+			w.Linef("            if (err !== undefined) return %s;", errReturn)
+			w.Linef("            %s = value as any;", target)
+			break
+		}
 		w.Linef("            const [state, errState] = rt.getU8(%s);", bufVar)
 		w.Linef("            if (errState !== null) return %s;", errReturn)
 		w.Linef("            const [value, err] = %s;", g.tsDirectListGetExpr(t, "state", bufVar))
@@ -34,6 +40,14 @@ func (g *TsGenerator) tsDirectRead(w *sourceWriter, t TplType, target, bufVar, e
 		w.Linef("            %s = value as any;", target)
 	case t.Kind == TplKindStruct:
 		w.Linef("            const [value, err] = read%s(%s);", PascalCase(t.Name), bufVar)
+		w.Linef("            if (err !== undefined) return %s;", errReturn)
+		w.Linef("            %s = value as any;", target)
+	case t.Kind == TplKindMap:
+		w.Linef("            const [state, stateErr] = rt.getU8(%s);", bufVar)
+		w.Linef("            if (stateErr !== null) return %s;", errReturn)
+		w.Linef("            const [count, countErr] = rt.getMapCount(%s, state);", bufVar)
+		w.Linef("            if (countErr !== undefined) return %s;", errReturn)
+		w.Linef("            const [value, err] = count === 0 ? [new Map(), undefined] : rt.getMapBody(%s, count, %s, %s);", bufVar, g.tsMapGetCallback(*t.Key), g.tsMapGetCallback(*t.Value))
 		w.Linef("            if (err !== undefined) return %s;", errReturn)
 		w.Linef("            %s = value as any;", target)
 	case t.Kind == TplKindEnum:
@@ -72,6 +86,11 @@ func (g *TsGenerator) tsDirectWrite(w *sourceWriter, t TplType, ref, bufVar, err
 		w.Linef("            const err1 = rt.setBin(%s, state, %s);", bufVar, ref)
 		w.Linef("            if (err1 !== null) return %s;", errReturn)
 	case isTplList(t):
+		if t.Kind == TplKindList && t.Element != nil && (t.Element.Kind == TplKindMap || t.Element.Kind == TplKindList) {
+			w.Linef("            const encodeErr = %s;", g.tsMapSetValue(t, bufVar, ref))
+			w.Linef("            if (encodeErr !== undefined) return %s;", errReturn)
+			break
+		}
 		w.Linef("            const [state, errState] = rt.listCountState(%s.length);", ref)
 		w.Linef("            if (errState !== null) return %s;", errReturn)
 		w.Linef("            const err0 = rt.setU8(%s, state);", bufVar)
@@ -82,6 +101,12 @@ func (g *TsGenerator) tsDirectWrite(w *sourceWriter, t TplType, ref, bufVar, err
 		} else {
 			w.Linef("            if (err1 !== undefined) return %s;", errReturn)
 		}
+	case t.Kind == TplKindMap:
+		w.Linef("            const [state, stateErr] = rt.listCountState(%s.size);", ref)
+		w.Linef("            if (stateErr !== null) return %s;", errReturn)
+		w.Linef("            const err0 = rt.setU8(%s, state);", bufVar)
+		w.Linef("            if (err0 !== null) return %s;", errReturn)
+		w.Linef("            if (state !== rt.StateZero) { const err1 = rt.setMapBody(%s, %s, %s, %s); if (err1 !== undefined) return %s; }", bufVar, ref, g.tsMapSizeCallback(*t.Key), g.tsMapSetCallback(*t.Value), errReturn)
 	case t.Kind == TplKindStruct:
 		w.Linef("            const encodeErr = set%s(%s, %s);", PascalCase(t.Name), bufVar, ref)
 		w.Linef("            if (encodeErr !== undefined) return %s;", errReturn)

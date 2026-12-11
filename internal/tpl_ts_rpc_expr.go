@@ -21,6 +21,9 @@ func (g *TsGenerator) rpcPromiseType(result TplType) string {
 }
 
 func (g *TsGenerator) rpcDefaultValue(result TplType) string {
+	if result.Kind == TplKindMap {
+		return "new Map()"
+	}
 	if isTplList(result) {
 		return "[]"
 	}
