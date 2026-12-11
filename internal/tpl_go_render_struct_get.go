@@ -7,11 +7,11 @@ func (g *GoGenerator) renderStructGet(w *sourceWriter, st TplStruct, structName,
 		fieldName := PascalCase(field.Name)
 		ref := "s." + fieldName
 		switch {
-		case field.Type.Kind == TplKindStruct && !field.Type.IsList:
+		case field.Type.Kind == TplKindStruct && !isTplList(field.Type):
 			w.Linef("\treuse%s := %s", fieldName, ref)
-		case field.Type.Kind == TplKindBase && !field.Type.IsList && field.Type.Name == "bin":
+		case field.Type.Kind == TplKindBase && !isTplList(field.Type) && field.Type.Name == "bin":
 			w.Linef("\treuse%s := %s", fieldName, ref)
-		case field.Type.IsList:
+		case isTplList(field.Type):
 			w.Linef("\treuse%s := %s", fieldName, ref)
 		}
 	}
@@ -41,25 +41,25 @@ func (g *GoGenerator) renderStructGet(w *sourceWriter, st TplStruct, structName,
 		switch {
 		case field.Type.Name == "bool":
 			w.Linef("\t%s = %sState", ref, CamelCase(fieldName))
-		case field.Type.Kind == TplKindBase && !field.Type.IsList && field.Type.Name == "text":
+		case field.Type.Kind == TplKindBase && !isTplList(field.Type) && field.Type.Name == "text":
 			w.Linef("\tvalue%s, err := GetText(buf, %sState)", fieldName, CamelCase(fieldName))
 			w.Linef("\tif err != nil { return fmt.Errorf(\"Get%s %s: %%w\", err) }", structName, fieldName)
 			w.Linef("\t%s = value%s", ref, fieldName)
-		case field.Type.Kind == TplKindBase && !field.Type.IsList && field.Type.Name == "bin":
+		case field.Type.Kind == TplKindBase && !isTplList(field.Type) && field.Type.Name == "bin":
 			w.Linef("\tvalue%s, err := GetBinInto(buf, %sState, reuse%s)", fieldName, CamelCase(fieldName), fieldName)
 			w.Linef("\tif err != nil { return fmt.Errorf(\"Get%s %s: %%w\", err) }", structName, fieldName)
 			w.Linef("\t%s = value%s", ref, fieldName)
-		case field.Type.Kind == TplKindBase && field.Type.IsList:
+		case isTplList(field.Type) && tplElement(field.Type).Kind == TplKindBase:
 			w.Linef("\tvalue%s, err := %s", fieldName, g.listGetReuseExpr(field.Type, CamelCase(fieldName)+"State", "reuse"+fieldName))
 			w.Linef("\tif err != nil { return fmt.Errorf(\"Get%s %s: %%w\", err) }", structName, fieldName)
 			w.Linef("\t%s = value%s", ref, fieldName)
-		case field.Type.Kind == TplKindStruct && field.Type.IsList:
-			typeName := PascalCase(field.Type.Name)
+		case isTplList(field.Type) && tplElement(field.Type).Kind == TplKindStruct:
+			typeName := PascalCase(tplElement(field.Type).Name)
 			w.Linef("\tvalue%s, err := get%sListBodyReuse(buf, %sState, reuse%s)", fieldName, typeName, CamelCase(fieldName), fieldName)
 			w.Linef("\tif err != nil { return fmt.Errorf(\"Get%s %s: %%w\", err) }", structName, fieldName)
 			w.Linef("\t%s = value%s", ref, fieldName)
-		case field.Type.Kind == TplKindEnum && field.Type.IsList:
-			typeName := PascalCase(field.Type.Name)
+		case isTplList(field.Type) && tplElement(field.Type).Kind == TplKindEnum:
+			typeName := PascalCase(tplElement(field.Type).Name)
 			w.Linef("\tvalue%s, err := get%sListBodyReuse(buf, %sState, reuse%s)", fieldName, typeName, CamelCase(fieldName), fieldName)
 			w.Linef("\tif err != nil { return fmt.Errorf(\"Get%s %s: %%w\", err) }", structName, fieldName)
 			w.Linef("\t%s = value%s", ref, fieldName)

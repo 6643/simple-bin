@@ -5,28 +5,28 @@ import "fmt"
 func (g *TsGenerator) tsDirectRead(w *sourceWriter, t TplType, target, bufVar, errReturn string) {
 	w.Line("        {")
 	switch {
-	case t.Name == "bool" && !t.IsList:
+	case t.Name == "bool" && !isTplList(t):
 		w.Linef("            const [value, err] = rt.getU8(%s);", bufVar)
 		w.Linef("            if (err !== null) return %s;", errReturn)
 		w.Linef("            if (value > 1) return %s;", errReturn)
 		w.Linef("            %s = (value !== 0) as any;", target)
-	case t.Kind == TplKindBase && !t.IsList && t.Name == "text":
+	case t.Kind == TplKindBase && !isTplList(t) && t.Name == "text":
 		w.Linef("            const [state, errState] = rt.getU8(%s);", bufVar)
 		w.Linef("            if (errState !== null) return %s;", errReturn)
 		w.Linef("            const [value, err] = rt.getText(%s, state);", bufVar)
 		w.Linef("            if (err !== null) return %s;", errReturn)
 		w.Linef("            %s = value as any;", target)
-	case t.Kind == TplKindBase && !t.IsList && t.Name == "bin":
+	case t.Kind == TplKindBase && !isTplList(t) && t.Name == "bin":
 		w.Linef("            const [state, errState] = rt.getU8(%s);", bufVar)
 		w.Linef("            if (errState !== null) return %s;", errReturn)
 		w.Linef("            const [value, err] = rt.getBin(%s, state);", bufVar)
 		w.Linef("            if (err !== null) return %s;", errReturn)
 		w.Linef("            %s = value as any;", target)
-	case t.IsList:
+	case isTplList(t):
 		w.Linef("            const [state, errState] = rt.getU8(%s);", bufVar)
 		w.Linef("            if (errState !== null) return %s;", errReturn)
 		w.Linef("            const [value, err] = %s;", g.tsDirectListGetExpr(t, "state", bufVar))
-		if t.Name == "bool" || t.Name == "text" || t.Name == "bin" {
+		if tplElement(t).Name == "bool" || tplElement(t).Name == "text" || tplElement(t).Name == "bin" {
 			w.Linef("            if (err !== null) return %s;", errReturn)
 		} else {
 			w.Linef("            if (err !== undefined) return %s;", errReturn)
@@ -54,30 +54,30 @@ func (g *TsGenerator) tsDirectRead(w *sourceWriter, t TplType, target, bufVar, e
 func (g *TsGenerator) tsDirectWrite(w *sourceWriter, t TplType, ref, bufVar, errReturn string) {
 	w.Line("        {")
 	switch {
-	case t.Name == "bool" && !t.IsList:
+	case t.Name == "bool" && !isTplList(t):
 		w.Linef("            const encodeErr = rt.setU8(%s, %s ? 1 : 0);", bufVar, ref)
 		w.Linef("            if (encodeErr !== null) return %s;", errReturn)
-	case t.Kind == TplKindBase && !t.IsList && t.Name == "text":
+	case t.Kind == TplKindBase && !isTplList(t) && t.Name == "text":
 		w.Linef("            const [state, errState] = rt.textState(%s);", ref)
 		w.Linef("            if (errState !== null) return %s;", errReturn)
 		w.Linef("            const err0 = rt.setU8(%s, state);", bufVar)
 		w.Linef("            if (err0 !== null) return %s;", errReturn)
 		w.Linef("            const err1 = rt.setText(%s, state, %s);", bufVar, ref)
 		w.Linef("            if (err1 !== null) return %s;", errReturn)
-	case t.Kind == TplKindBase && !t.IsList && t.Name == "bin":
+	case t.Kind == TplKindBase && !isTplList(t) && t.Name == "bin":
 		w.Linef("            const [state, errState] = rt.binState(%s.byteLength);", ref)
 		w.Linef("            if (errState !== null) return %s;", errReturn)
 		w.Linef("            const err0 = rt.setU8(%s, state);", bufVar)
 		w.Linef("            if (err0 !== null) return %s;", errReturn)
 		w.Linef("            const err1 = rt.setBin(%s, state, %s);", bufVar, ref)
 		w.Linef("            if (err1 !== null) return %s;", errReturn)
-	case t.IsList:
+	case isTplList(t):
 		w.Linef("            const [state, errState] = rt.listCountState(%s.length);", ref)
 		w.Linef("            if (errState !== null) return %s;", errReturn)
 		w.Linef("            const err0 = rt.setU8(%s, state);", bufVar)
 		w.Linef("            if (err0 !== null) return %s;", errReturn)
 		w.Linef("            const err1 = %s;", g.tsDirectListSetExpr(t, ref, "state", bufVar))
-		if t.Name == "bool" || t.Name == "text" || t.Name == "bin" {
+		if tplElement(t).Name == "bool" || tplElement(t).Name == "text" || tplElement(t).Name == "bin" {
 			w.Linef("            if (err1 !== null) return %s;", errReturn)
 		} else {
 			w.Linef("            if (err1 !== undefined) return %s;", errReturn)
@@ -98,6 +98,7 @@ func (g *TsGenerator) tsDirectWrite(w *sourceWriter, t TplType, ref, bufVar, err
 }
 
 func (g *TsGenerator) tsDirectListGetExpr(t TplType, stateVar, bufVar string) string {
+	t = tplElement(t)
 	switch {
 	case t.Name == "bool":
 		return fmt.Sprintf("rt.getBoolList(%s, %s)", bufVar, stateVar)
@@ -106,7 +107,7 @@ func (g *TsGenerator) tsDirectListGetExpr(t TplType, stateVar, bufVar string) st
 	case t.Name == "bin":
 		return fmt.Sprintf("rt.getBinList(%s, %s)", bufVar, stateVar)
 	case t.Kind == TplKindBase:
-		return fmt.Sprintf("rt.getDefaultList<%s>(%s, %s, %s, %s)", g.getTsType(TplType{Name: t.Name, Kind: t.Kind}), bufVar, stateVar, g.bitmapDefaultFactory(t), g.bitmapGetter(t))
+		return fmt.Sprintf("rt.getDefaultList<%s>(%s, %s, %s, %s)", g.getTsType(t), bufVar, stateVar, g.bitmapDefaultFactory(t), g.bitmapGetter(t))
 	case t.Kind == TplKindEnum:
 		return fmt.Sprintf("get%sListBody(%s, %s)", PascalCase(t.Name), bufVar, stateVar)
 	default:
@@ -115,6 +116,7 @@ func (g *TsGenerator) tsDirectListGetExpr(t TplType, stateVar, bufVar string) st
 }
 
 func (g *TsGenerator) tsDirectListSetExpr(t TplType, ref, stateVar, bufVar string) string {
+	t = tplElement(t)
 	switch {
 	case t.Name == "bool":
 		return fmt.Sprintf("rt.setBoolList(%s, %s, %s)", bufVar, stateVar, ref)
@@ -123,7 +125,7 @@ func (g *TsGenerator) tsDirectListSetExpr(t TplType, ref, stateVar, bufVar strin
 	case t.Name == "bin":
 		return fmt.Sprintf("rt.setBinList(%s, %s, %s)", bufVar, stateVar, ref)
 	case t.Kind == TplKindBase:
-		return fmt.Sprintf("rt.setDefaultList<%s>(%s, %s, %s, %s, %s)", g.getTsType(TplType{Name: t.Name, Kind: t.Kind}), bufVar, stateVar, ref, g.bitmapIsDefault(t), g.bitmapSetter(t))
+		return fmt.Sprintf("rt.setDefaultList<%s>(%s, %s, %s, %s, %s)", g.getTsType(t), bufVar, stateVar, ref, g.bitmapIsDefault(t), g.bitmapSetter(t))
 	case t.Kind == TplKindEnum:
 		return fmt.Sprintf("set%sListBody(%s, %s, %s)", PascalCase(t.Name), bufVar, stateVar, ref)
 	default:

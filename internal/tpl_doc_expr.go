@@ -8,10 +8,7 @@ import (
 func renderDocArgs(args []TplApiArg) string {
 	parts := make([]string, 0, len(args))
 	for _, arg := range args {
-		typeName := arg.Type.Name
-		if arg.Type.IsList {
-			typeName = "[" + typeName + "]"
-		}
+		typeName := renderDocType(arg.Type)
 		parts = append(parts, fmt.Sprintf("%s %s<br>", arg.Name, typeName))
 	}
 	return strings.Join(parts, "")
@@ -21,10 +18,26 @@ func renderDocReturn(result TplType) string {
 	if result.Name == "nil" {
 		return "Void"
 	}
-	if result.IsList {
-		return "[" + result.Name + "]"
+	return renderDocType(result)
+}
+
+func renderDocType(t TplType) string {
+	switch t.Kind {
+	case TplKindList:
+		if t.Element == nil {
+			return "[]"
+		}
+		return "[" + renderDocType(*t.Element) + "]"
+	case TplKindMap:
+		if t.Key == nil || t.Value == nil {
+			return "map"
+		}
+		return "map[" + renderDocType(*t.Key) + "," + renderDocType(*t.Value) + "]"
 	}
-	return result.Name
+	if isTplList(t) {
+		return "[" + t.Name + "]"
+	}
+	return t.Name
 }
 
 func renderGoExampleArgs(args []TplApiArg) string {
@@ -39,7 +52,7 @@ func renderGoExampleArgs(args []TplApiArg) string {
 }
 
 func renderGoExampleValue(t TplType) string {
-	if t.IsList || t.Kind == TplKindStruct {
+	if isTplList(t) || t.Kind == TplKindStruct {
 		return "nil"
 	}
 	switch t.Name {
@@ -65,7 +78,7 @@ func renderTsExampleArgs(args []TplApiArg) string {
 }
 
 func renderTsExampleValue(t TplType) string {
-	if t.IsList {
+	if isTplList(t) {
 		return "[]"
 	}
 	if t.Kind == TplKindStruct {

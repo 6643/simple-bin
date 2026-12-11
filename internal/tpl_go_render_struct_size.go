@@ -10,25 +10,25 @@ func (g *GoGenerator) renderStructSize(w *sourceWriter, st TplStruct, structName
 		sizeVar := "fieldSize" + fieldName
 		switch {
 		case field.Type.Name == "bool":
-		case field.Type.Kind == TplKindBase && !field.Type.IsList && field.Type.Name == "text":
+		case field.Type.Kind == TplKindBase && !isTplList(field.Type) && field.Type.Name == "text":
 			w.Linef("\t%s, err := SizeText(%s)", sizeVar, ref)
 			w.Linef("\tif err != nil { return 0, fmt.Errorf(\"Size%s %s: %%w\", err) }", structName, fieldName)
 			w.Linef("\tsize += %s", sizeVar)
-		case field.Type.Kind == TplKindBase && !field.Type.IsList && field.Type.Name == "bin":
+		case field.Type.Kind == TplKindBase && !isTplList(field.Type) && field.Type.Name == "bin":
 			w.Linef("\t%s, err := SizeBin(%s)", sizeVar, ref)
 			w.Linef("\tif err != nil { return 0, fmt.Errorf(\"Size%s %s: %%w\", err) }", structName, fieldName)
 			w.Linef("\tsize += %s", sizeVar)
-		case field.Type.Kind == TplKindBase && field.Type.IsList:
+		case isTplList(field.Type) && tplElement(field.Type).Kind == TplKindBase:
 			w.Linef("\t%s, err := %s", sizeVar, g.listSizeExpr(field.Type, ref))
 			w.Linef("\tif err != nil { return 0, fmt.Errorf(\"Size%s %s: %%w\", err) }", structName, fieldName)
 			w.Linef("\tsize += %s", sizeVar)
-		case field.Type.Kind == TplKindStruct && field.Type.IsList:
-			typeName := PascalCase(field.Type.Name)
+		case isTplList(field.Type) && tplElement(field.Type).Kind == TplKindStruct:
+			typeName := PascalCase(tplElement(field.Type).Name)
 			w.Linef("\t%s, err := size%sListBody(%s)", sizeVar, typeName, ref)
 			w.Linef("\tif err != nil { return 0, fmt.Errorf(\"Size%s %s: %%w\", err) }", structName, fieldName)
 			w.Linef("\tsize += %s", sizeVar)
-		case field.Type.Kind == TplKindEnum && field.Type.IsList:
-			typeName := PascalCase(field.Type.Name)
+		case isTplList(field.Type) && tplElement(field.Type).Kind == TplKindEnum:
+			typeName := PascalCase(tplElement(field.Type).Name)
 			w.Linef("\t%s, err := size%sListBody(%s)", sizeVar, typeName, ref)
 			w.Linef("\tif err != nil { return 0, fmt.Errorf(\"Size%s %s: %%w\", err) }", structName, fieldName)
 			w.Linef("\tsize += %s", sizeVar)

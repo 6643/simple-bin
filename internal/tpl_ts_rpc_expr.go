@@ -21,7 +21,7 @@ func (g *TsGenerator) rpcPromiseType(result TplType) string {
 }
 
 func (g *TsGenerator) rpcDefaultValue(result TplType) string {
-	if result.IsList {
+	if isTplList(result) {
 		return "[]"
 	}
 	switch result.Kind {

@@ -3,6 +3,7 @@ package internal
 import "fmt"
 
 func (g *GoGenerator) listSizeExpr(t TplType, ref string) string {
+	t = tplElement(t)
 	switch t.Name {
 	case "bool":
 		return fmt.Sprintf("SizeBoolList(%s)", ref)
@@ -22,6 +23,7 @@ func (g *GoGenerator) listSizeExpr(t TplType, ref string) string {
 }
 
 func (g *GoGenerator) listGetReuseExpr(t TplType, stateVar, dstVar string) string {
+	t = tplElement(t)
 	switch t.Name {
 	case "bool":
 		return fmt.Sprintf("GetBoolListInto(buf, %s, %s)", stateVar, dstVar)
@@ -40,6 +42,7 @@ func (g *GoGenerator) listGetReuseExpr(t TplType, stateVar, dstVar string) strin
 }
 
 func (g *GoGenerator) listSetCall(t TplType, ref, stateVar string) string {
+	t = tplElement(t)
 	switch t.Name {
 	case "bool":
 		return fmt.Sprintf("SetBoolList(buf, %s, %s)", stateVar, ref)
@@ -58,7 +61,8 @@ func (g *GoGenerator) listSetCall(t TplType, ref, stateVar string) string {
 }
 
 func (g *GoGenerator) bitmapListCallbacks(t TplType) (string, [4]string) {
-	elemType := g.getGoType(TplType{Name: t.Name, Kind: t.Kind, IsList: false})
+	t = tplElement(t)
+	elemType := g.getGoType(t)
 	switch t.Kind {
 	case TplKindEnum:
 		enumName := PascalCase(t.Name)
@@ -99,17 +103,17 @@ func (g *GoGenerator) goStructFieldMetaExpr(structName string, field TplStructFi
 	ref := fmt.Sprintf("func(s *%s) %s { return s.%s }", structName, g.getGoLogicType(field.Type), fieldName)
 
 	switch {
-	case field.Type.Name == "text" && !field.Type.IsList:
+	case field.Type.Name == "text" && !isTplList(field.Type):
 		return fmt.Sprintf("TextField[%s](%q, %s)", structName, label, ref)
-	case field.Type.Name == "bin" && !field.Type.IsList:
+	case field.Type.Name == "bin" && !isTplList(field.Type):
 		return fmt.Sprintf("BinField[%s](%q, %s)", structName, label, ref)
-	case field.Type.Kind == TplKindEnum && !field.Type.IsList:
+	case field.Type.Kind == TplKindEnum && !isTplList(field.Type):
 		typeName := PascalCase(field.Type.Name)
 		return fmt.Sprintf("EnumField[%s, %s](%q, %s, %s, %s, %s)", structName, g.getGoLogicType(field.Type), label, ref, g.enumIsAssignableName(typeName), g.enumIsDefaultName(typeName), g.enumEqValueName(typeName))
-	case field.Type.Kind == TplKindStruct && !field.Type.IsList:
+	case field.Type.Kind == TplKindStruct && !isTplList(field.Type):
 		typeName := PascalCase(field.Type.Name)
 		return fmt.Sprintf("PtrField[%s, %s](%q, func(s *%s) *%s { return s.%s }, %s, %s, %s)", structName, typeName, label, structName, typeName, fieldName, g.structValidateName(typeName), g.structIsZeroName(typeName), g.structEqName(field.Type.Name))
-	case field.Type.IsList:
+	case isTplList(field.Type):
 		return fmt.Sprintf("SliceField[%s, %s](%q, func(s *%s) %s { return s.%s }, %s, %s)", structName, g.goListElemType(field.Type), label, structName, g.getGoLogicType(field.Type), fieldName, g.goListValidateExpr(field.Type), g.goListEqExpr(field.Type))
 	default:
 		return fmt.Sprintf("ScalarField[%s, %s](%q, %s)", structName, g.getGoLogicType(field.Type), label, ref)
@@ -117,6 +121,7 @@ func (g *GoGenerator) goStructFieldMetaExpr(structName string, field TplStructFi
 }
 
 func (g *GoGenerator) goListElemType(t TplType) string {
+	t = tplElement(t)
 	switch {
 	case t.Kind == TplKindStruct:
 		return "*" + PascalCase(t.Name)
@@ -128,6 +133,7 @@ func (g *GoGenerator) goListElemType(t TplType) string {
 }
 
 func (g *GoGenerator) goListValidateExpr(t TplType) string {
+	t = tplElement(t)
 	switch {
 	case t.Kind == TplKindStruct:
 		typeName := PascalCase(t.Name)
@@ -143,11 +149,12 @@ func (g *GoGenerator) goListValidateExpr(t TplType) string {
 		return "func(values [][]byte) error { _, err := SizeBinList(values); return err }"
 	default:
 		width, _ := goBaseEncodedWidth(t.Name)
-		return fmt.Sprintf("func(values %s) error { _, err := SizeZeroList(values, %d); return err }", g.getGoLogicType(t), width)
+		return fmt.Sprintf("func(values []%s) error { _, err := SizeZeroList(values, %d); return err }", g.getGoType(t), width)
 	}
 }
 
 func (g *GoGenerator) goListEqExpr(t TplType) string {
+	t = tplElement(t)
 	switch {
 	case t.Kind == TplKindStruct:
 		typeName := PascalCase(t.Name)
@@ -161,6 +168,6 @@ func (g *GoGenerator) goListEqExpr(t TplType) string {
 	case t.Name == "f64":
 		return "func(a, b []float64) bool { return slices.EqualFunc(a, b, eqF64) }"
 	default:
-		return fmt.Sprintf("func(a, b %s) bool { return slices.Equal(a, b) }", g.getGoLogicType(t))
+		return fmt.Sprintf("func(a, b []%s) bool { return slices.Equal(a, b) }", g.getGoType(t))
 	}
 }

@@ -5,24 +5,24 @@ import "fmt"
 func (g *GoGenerator) directRead(w *sourceWriter, t TplType, target, bufVar, onErr string) {
 	w.Line("\t{")
 	switch {
-	case t.Name == "bool" && !t.IsList:
+	case t.Name == "bool" && !isTplList(t):
 		w.Linef("\t\tvalue, err := GetU8(%s)", bufVar)
 		w.Linef("\t\tif err != nil { %s }", onErr)
 		w.Linef("\t\tif value > 1 { %s }", onErr)
 		w.Linef("\t\t%s = value != 0", target)
-	case t.Kind == TplKindBase && !t.IsList && t.Name == "text":
+	case t.Kind == TplKindBase && !isTplList(t) && t.Name == "text":
 		w.Linef("\t\tstate, err := GetU8(%s)", bufVar)
 		w.Linef("\t\tif err != nil { %s }", onErr)
 		w.Linef("\t\tvalue, err := GetText(%s, state)", bufVar)
 		w.Linef("\t\tif err != nil { %s }", onErr)
 		w.Linef("\t\t%s = value", target)
-	case t.Kind == TplKindBase && !t.IsList && t.Name == "bin":
+	case t.Kind == TplKindBase && !isTplList(t) && t.Name == "bin":
 		w.Linef("\t\tstate, err := GetU8(%s)", bufVar)
 		w.Linef("\t\tif err != nil { %s }", onErr)
 		w.Linef("\t\tvalue, err := GetBinInto(%s, state, nil)", bufVar)
 		w.Linef("\t\tif err != nil { %s }", onErr)
 		w.Linef("\t\t%s = value", target)
-	case t.IsList:
+	case isTplList(t):
 		w.Linef("\t\tstate, err := GetU8(%s)", bufVar)
 		w.Linef("\t\tif err != nil { %s }", onErr)
 		w.Linef("\t\tvalue, err := %s", g.directListGetExpr(t, "state", bufVar))
@@ -51,21 +51,21 @@ func (g *GoGenerator) directRead(w *sourceWriter, t TplType, target, bufVar, onE
 func (g *GoGenerator) directWrite(w *sourceWriter, t TplType, ref, bufVar, onErr string) {
 	w.Line("\t{")
 	switch {
-	case t.Name == "bool" && !t.IsList:
+	case t.Name == "bool" && !isTplList(t):
 		w.Line("\t\tvar value uint8")
 		w.Linef("\t\tif %s { value = 1 }", ref)
 		w.Linef("\t\tif err := SetU8(%s, value); err != nil { %s }", bufVar, onErr)
-	case t.Kind == TplKindBase && !t.IsList && t.Name == "text":
+	case t.Kind == TplKindBase && !isTplList(t) && t.Name == "text":
 		w.Linef("\t\tstate, err := TextState(len(%s))", ref)
 		w.Linef("\t\tif err != nil { %s }", onErr)
 		w.Linef("\t\tif err := SetU8(%s, state); err != nil { %s }", bufVar, onErr)
 		w.Linef("\t\tif err := SetText(%s, state, %s); err != nil { %s }", bufVar, ref, onErr)
-	case t.Kind == TplKindBase && !t.IsList && t.Name == "bin":
+	case t.Kind == TplKindBase && !isTplList(t) && t.Name == "bin":
 		w.Linef("\t\tstate, err := BinState(len(%s))", ref)
 		w.Linef("\t\tif err != nil { %s }", onErr)
 		w.Linef("\t\tif err := SetU8(%s, state); err != nil { %s }", bufVar, onErr)
 		w.Linef("\t\tif err := SetBin(%s, state, %s); err != nil { %s }", bufVar, ref, onErr)
-	case t.IsList:
+	case isTplList(t):
 		w.Linef("\t\tstate, err := ListCountState(len(%s))", ref)
 		w.Linef("\t\tif err != nil { %s }", onErr)
 		w.Linef("\t\tif err := SetU8(%s, state); err != nil { %s }", bufVar, onErr)

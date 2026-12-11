@@ -98,22 +98,41 @@ func (g *TsGenerator) tsStructImportLines(st TplStruct) []string {
 	structs := newStructImportGroup()
 
 	for _, field := range st.Fields {
-		typeName := PascalCase(field.Type.Name)
-		switch field.Type.Kind {
-		case TplKindEnum:
-			for _, name := range enumImportNames(typeName) {
-				enumImports[name] = struct{}{}
+		var walk func(TplType)
+		walk = func(t TplType) {
+			if t.Kind == TplKindList {
+				if t.Element != nil {
+					walk(*t.Element)
+				}
+				return
 			}
-		case TplKindStruct:
-			if typeName == PascalCase(st.Name) {
-				continue
+			if t.Kind == TplKindMap {
+				if t.Key != nil {
+					walk(*t.Key)
+				}
+				if t.Value != nil {
+					walk(*t.Value)
+				}
+				return
 			}
-			file := structFileName(field.Type.Name)
-			structs.addType(file, typeName)
-			for _, name := range structValueImportNames(typeName) {
-				structs.addValue(file, name)
+			typeName := PascalCase(t.Name)
+			switch t.Kind {
+			case TplKindEnum:
+				for _, name := range enumImportNames(typeName) {
+					enumImports[name] = struct{}{}
+				}
+			case TplKindStruct:
+				if typeName == PascalCase(st.Name) {
+					return
+				}
+				file := structFileName(t.Name)
+				structs.addType(file, typeName)
+				for _, name := range structValueImportNames(typeName) {
+					structs.addValue(file, name)
+				}
 			}
 		}
+		walk(field.Type)
 	}
 
 	lines := make([]string, 0, 1+len(structs.typeNames)+len(structs.valueNames))
@@ -127,7 +146,23 @@ func (g *TsGenerator) tsRpcImportLines(apis []TplApi) []string {
 	enumImports := map[string]struct{}{}
 	structs := newStructImportGroup()
 
-	visit := func(t TplType) {
+	var visit func(TplType)
+	visit = func(t TplType) {
+		if t.Kind == TplKindList {
+			if t.Element != nil {
+				visit(*t.Element)
+			}
+			return
+		}
+		if t.Kind == TplKindMap {
+			if t.Key != nil {
+				visit(*t.Key)
+			}
+			if t.Value != nil {
+				visit(*t.Value)
+			}
+			return
+		}
 		typeName := PascalCase(t.Name)
 		switch t.Kind {
 		case TplKindEnum:

@@ -19,10 +19,7 @@ func checkStructRefCycles(structs []IRStruct) error {
 	for _, st := range structs {
 		targets := make([]string, 0, len(st.Fields))
 		for _, field := range st.Fields {
-			if field.Type.Kind != IRKindStruct {
-				continue
-			}
-			targets = append(targets, field.Type.Name)
+			collectStructRefs(field.Type, &targets)
 		}
 		edges[st.Name] = targets
 	}
@@ -61,6 +58,24 @@ func checkStructRefCycles(structs []IRStruct) error {
 		}
 	}
 	return nil
+}
+
+func collectStructRefs(t IRType, targets *[]string) {
+	switch t.Kind {
+	case IRKindStruct:
+		*targets = append(*targets, t.Name)
+	case IRKindList:
+		if t.Element != nil {
+			collectStructRefs(*t.Element, targets)
+		}
+	case IRKindMap:
+		if t.Key != nil {
+			collectStructRefs(*t.Key, targets)
+		}
+		if t.Value != nil {
+			collectStructRefs(*t.Value, targets)
+		}
+	}
 }
 
 // cycleError 用 `a -> b -> a` 的形式报出环, 便于定位.

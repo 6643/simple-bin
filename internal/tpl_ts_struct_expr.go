@@ -3,18 +3,32 @@ package internal
 import "fmt"
 
 func (g *TsGenerator) structFieldType(t TplType) string {
-	base := g.getTsType(TplType{Name: t.Name, Kind: t.Kind})
-	if t.IsList {
-		return base + "[]"
-	}
+	base := g.tsQualifiedType(t)
 	if t.Kind == TplKindStruct {
 		return base + " | null"
 	}
 	return base
 }
 
+func (g *TsGenerator) tsQualifiedType(t TplType) string {
+	if t.Kind == TplKindList {
+		if t.Element == nil {
+			return "any[]"
+		}
+		return g.tsQualifiedType(*t.Element) + "[]"
+	}
+	if t.Kind == TplKindMap {
+		if t.Key == nil || t.Value == nil {
+			return "Map<any, any>"
+		}
+		return "Map<" + g.tsQualifiedType(*t.Key) + ", " + g.tsQualifiedType(*t.Value) + ">"
+	}
+	base := g.getTsType(t)
+	return base
+}
+
 func (g *TsGenerator) structDefaultValue(t TplType) string {
-	if t.IsList {
+	if isTplList(t) {
 		return "[]"
 	}
 	switch t.Kind {
@@ -31,31 +45,32 @@ func (g *TsGenerator) tsFieldMetaExpr(structName string, field TplStructField) s
 	key := CamelCase(field.Name)
 	label := PascalCase(field.Name)
 	t := field.Type
-	typeName := PascalCase(t.Name)
-	tsType := g.getTsType(TplType{Name: t.Name, Kind: t.Kind})
+	elem := tplElement(t)
+	typeName := PascalCase(elem.Name)
+	tsType := g.getTsType(elem)
 
 	switch {
-	case t.Name == "bool" && !t.IsList:
+	case t.Name == "bool" && !isTplList(t):
 		return fmt.Sprintf("rm.boolField<%s>(%q, %q)", structName, key, label)
-	case t.Kind == TplKindBase && !t.IsList && t.Name == "text":
+	case t.Kind == TplKindBase && !isTplList(t) && t.Name == "text":
 		return fmt.Sprintf("rm.textField<%s>(%q, %q)", structName, key, label)
-	case t.Kind == TplKindBase && !t.IsList && t.Name == "bin":
+	case t.Kind == TplKindBase && !isTplList(t) && t.Name == "bin":
 		return fmt.Sprintf("rm.binField<%s>(%q, %q)", structName, key, label)
-	case t.Kind == TplKindBase && !t.IsList:
+	case t.Kind == TplKindBase && !isTplList(t):
 		return fmt.Sprintf("rm.scalarField<%s, %s>(%q, %q, %s, rt.%s, rt.%s, %s)", structName, tsType, key, label, g.primitiveDefault(t.Name), g.primitiveGetter(t.Name), g.primitiveSetter(t.Name), g.primitiveEq(t.Name))
-	case t.Kind == TplKindEnum && !t.IsList:
+	case t.Kind == TplKindEnum && !isTplList(t):
 		return fmt.Sprintf("rm.enumField<%s, %s>(%q, %q, Default%s, Is%s, IsAssignable%s, Normalize%s)", structName, typeName, key, label, typeName, typeName, typeName, typeName)
-	case t.Kind == TplKindStruct && !t.IsList:
+	case t.Kind == TplKindStruct && !isTplList(t):
 		return fmt.Sprintf("rm.structField<%s, %s>(%q, %q, isZero%s, read%s, set%s, validate%s, eq%s)", structName, typeName, key, label, typeName, typeName, typeName, typeName, typeName)
-	case t.IsList && t.Name == "bool":
+	case isTplList(t) && elem.Name == "bool":
 		return fmt.Sprintf("rm.boolListField<%s>(%q, %q)", structName, key, label)
-	case t.IsList && t.Name == "text":
+	case isTplList(t) && elem.Name == "text":
 		return fmt.Sprintf("rm.textListField<%s>(%q, %q)", structName, key, label)
-	case t.IsList && t.Name == "bin":
+	case isTplList(t) && elem.Name == "bin":
 		return fmt.Sprintf("rm.binListField<%s>(%q, %q)", structName, key, label)
-	case t.IsList && t.Kind == TplKindBase:
-		return fmt.Sprintf("rm.zeroListField<%s, %s>(%q, %q, %s, rt.%s, rt.%s, %s)", structName, tsType, key, label, g.primitiveDefault(t.Name), g.primitiveGetter(t.Name), g.primitiveSetter(t.Name), g.primitiveEq(t.Name))
-	case t.IsList && t.Kind == TplKindEnum:
+	case isTplList(t) && elem.Kind == TplKindBase:
+		return fmt.Sprintf("rm.zeroListField<%s, %s>(%q, %q, %s, rt.%s, rt.%s, %s)", structName, tsType, key, label, g.primitiveDefault(elem.Name), g.primitiveGetter(elem.Name), g.primitiveSetter(elem.Name), g.primitiveEq(elem.Name))
+	case isTplList(t) && elem.Kind == TplKindEnum:
 		return fmt.Sprintf("rm.defaultListField<%s, %s>(%q, %q, Default%s, get%sListBody, set%sListBody, (item) => IsAssignable%s(item as any) ? undefined : new Error(`非法枚举值: ${item as any}`), (item) => IsDefault%s(item as any), (left, right) => Normalize%s(left as any) === Normalize%s(right as any))", structName, typeName, key, label, typeName, typeName, typeName, typeName, typeName, typeName, typeName)
 	default:
 		return fmt.Sprintf("rm.defaultListField<%s, %s>(%q, %q, new%s, get%sListBody, set%sListBody, validate%s, isZero%s, eq%s)", structName, typeName, key, label, typeName, typeName, typeName, typeName, typeName, typeName)
@@ -63,6 +78,7 @@ func (g *TsGenerator) tsFieldMetaExpr(structName string, field TplStructField) s
 }
 
 func (g *TsGenerator) bitmapDefaultFactory(t TplType) string {
+	t = tplElement(t)
 	switch t.Kind {
 	case TplKindEnum:
 		return fmt.Sprintf("() => _.Default%s()", PascalCase(t.Name))
@@ -74,6 +90,7 @@ func (g *TsGenerator) bitmapDefaultFactory(t TplType) string {
 }
 
 func (g *TsGenerator) bitmapIsDefault(t TplType) string {
+	t = tplElement(t)
 	switch t.Kind {
 	case TplKindEnum:
 		return fmt.Sprintf("(item) => _.IsDefault%s(item as any)", PascalCase(t.Name))
@@ -88,6 +105,7 @@ func (g *TsGenerator) bitmapIsDefault(t TplType) string {
 }
 
 func (g *TsGenerator) bitmapGetter(t TplType) string {
+	t = tplElement(t)
 	switch t.Kind {
 	case TplKindEnum:
 		return fmt.Sprintf("(buf) => { const [value, err] = rt.getU8(buf); if (err !== null) return [_.Default%s(), rt.errU(err)]; const item = value as _.%s; if (!_.Is%s(item)) return [_.Default%s(), new Error(`非法枚举值: ${item}`)]; return [item, undefined]; }", PascalCase(t.Name), PascalCase(t.Name), PascalCase(t.Name), PascalCase(t.Name))
@@ -99,6 +117,7 @@ func (g *TsGenerator) bitmapGetter(t TplType) string {
 }
 
 func (g *TsGenerator) bitmapSetter(t TplType) string {
+	t = tplElement(t)
 	switch t.Kind {
 	case TplKindEnum:
 		return fmt.Sprintf("(buf, item) => { if (!_.Is%s(item as any)) return new Error(`非法枚举值: ${item}`); return rt.setU8(buf, item as any); }", PascalCase(t.Name))

@@ -10,7 +10,16 @@ func (p *Parser) parseType(allowNil bool) (TypeRef, error) {
 		if p.curToken.Type == TokenIdent && p.curToken.Literal == "nil" {
 			return TypeRef{}, fmt.Errorf("行 %d: nil 不能作为数组元素类型", line)
 		}
-		return TypeRef{}, fmt.Errorf("行 %d: 旧数组类型语法已废弃, 请使用 list<T>", line)
+		element, err := p.parseType(false)
+		if err != nil {
+			return TypeRef{}, err
+		}
+		p.skipNewLines()
+		if err := p.expectCurrent(TokenRBracket, "]"); err != nil {
+			return TypeRef{}, fmt.Errorf("行 %d: 数组类型缺少 ]", line)
+		}
+		p.nextToken()
+		return TypeRef{Kind: TypeRefList, Element: &element, IsList: true}, nil
 	}
 	if p.curToken.Type != TokenIdent {
 		return TypeRef{}, fmt.Errorf("行 %d: 非法类型 %q", p.curToken.Line, p.curToken.Literal)

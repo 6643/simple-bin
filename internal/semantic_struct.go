@@ -45,7 +45,7 @@ func (r *resolver) expandStructFields(structName string, visiting map[string]boo
 			continue
 		}
 
-		if f.Type.IsList {
+		if f.Type.Kind == TypeRefList || f.Type.Kind == TypeRefMap || f.Type.IsList {
 			return nil, fmt.Errorf("结构体 %s: 嵌入字段不能是数组", structName)
 		}
 		if _, ok := r.structDefs[f.Type.Name]; !ok {

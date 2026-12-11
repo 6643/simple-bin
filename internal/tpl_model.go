@@ -8,12 +8,19 @@ const (
 	TplKindStruct
 	TplKindEnum
 	TplKindNil
+	TplKindList
+	TplKindMap
 )
 
 // TplType 模板层抽象类型。
 type TplType struct {
-	Name   string
-	Kind   TplTypeKind
+	Name    string
+	Kind    TplTypeKind
+	Element *TplType
+	Key     *TplType
+	Value   *TplType
+	// IsList is retained for compatibility with older hand-built template
+	// models. Converted nodes use Kind == TplKindList and Element.
 	IsList bool
 }
 
@@ -178,11 +185,38 @@ func convertType(t IRType) TplType {
 	case IRKindEnum:
 		kind = TplKindEnum
 	case IRKindNil:
-		kind = TplKindNil
-	}
-
-	if kind == TplKindNil {
-		return TplType{Name: "nil", Kind: TplKindNil, IsList: false}
+		return TplType{Name: "nil", Kind: TplKindNil}
+	case IRKindList:
+		var elem TplType
+		if t.Element != nil {
+			elem = convertType(*t.Element)
+		}
+		return TplType{Kind: TplKindList, Element: &elem, IsList: true}
+	case IRKindMap:
+		var key, value TplType
+		if t.Key != nil {
+			key = convertType(*t.Key)
+		}
+		if t.Value != nil {
+			value = convertType(*t.Value)
+		}
+		return TplType{Kind: TplKindMap, Key: &key, Value: &value}
 	}
 	return TplType{Name: t.Name, Kind: kind, IsList: t.IsList}
+}
+
+func isTplList(t TplType) bool { return t.Kind == TplKindList || t.IsList }
+
+func isTplMap(t TplType) bool { return t.Kind == TplKindMap }
+
+// tplElement unwraps a container element for legacy list codec helpers. It
+// also accepts the pre-recursive IsList representation used by older tests.
+func tplElement(t TplType) TplType {
+	if t.Kind == TplKindList && t.Element != nil {
+		return *t.Element
+	}
+	if t.IsList {
+		t.IsList = false
+	}
+	return t
 }

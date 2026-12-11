@@ -181,10 +181,7 @@ func renderDocTypes(w *sourceWriter, schema *TplSchema) {
 		w.Line("| Field | Type | Description |")
 		w.Line("| :--- | :--- | :--- |")
 		for _, field := range st.Fields {
-			fieldType := field.Type.Name
-			if field.Type.IsList {
-				fieldType = "[" + fieldType + "]"
-			}
+			fieldType := renderDocType(field.Type)
 			w.Linef("| %s | %s | %s |", field.Name, fieldType, tplRenderMarkdownInline(field.Note))
 		}
 		w.Blank()

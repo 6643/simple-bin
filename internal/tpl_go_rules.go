@@ -16,45 +16,56 @@ func (g *GoGenerator) getGoType(t TplType) string {
 	if t.Name == "nil" {
 		return ""
 	}
-
-	prefix := ""
-	if t.IsList {
-		prefix = "[]"
+	if t.Kind == TplKindList || t.IsList {
+		if t.Kind == TplKindList && t.Element != nil {
+			return "[]" + g.getGoType(*t.Element)
+		}
+		if t.Kind == TplKindList {
+			return "[]any"
+		}
+		t.IsList = false
+		return "[]" + g.getGoType(t)
+	}
+	if t.Kind == TplKindMap {
+		if t.Key == nil || t.Value == nil {
+			return "map[any]any"
+		}
+		return "map[" + g.getGoType(*t.Key) + "]" + g.getGoType(*t.Value)
 	}
 
 	switch t.Name {
 	case "i8":
-		return prefix + "int8"
+		return "int8"
 	case "u8":
-		return prefix + "uint8"
+		return "uint8"
 	case "i16":
-		return prefix + "int16"
+		return "int16"
 	case "u16":
-		return prefix + "uint16"
+		return "uint16"
 	case "i32":
-		return prefix + "int32"
+		return "int32"
 	case "u32":
-		return prefix + "uint32"
+		return "uint32"
 	case "i64":
-		return prefix + "int64"
+		return "int64"
 	case "u64":
-		return prefix + "uint64"
+		return "uint64"
 	case "f32":
-		return prefix + "float32"
+		return "float32"
 	case "f64":
-		return prefix + "float64"
+		return "float64"
 	case "bool":
-		return prefix + "bool"
+		return "bool"
 	case "text":
-		return prefix + "string"
+		return "string"
 	case "bin":
-		return prefix + "[]byte"
+		return "[]byte"
 	}
 
 	if t.Kind == TplKindStruct {
-		return prefix + "*" + PascalCase(t.Name)
+		return "*" + PascalCase(t.Name)
 	}
-	return prefix + PascalCase(t.Name)
+	return PascalCase(t.Name)
 }
 
 func (g *GoGenerator) getGoValue(name string) string {

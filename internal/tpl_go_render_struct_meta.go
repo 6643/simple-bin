@@ -20,7 +20,7 @@ func (g *GoGenerator) renderStructTypeAndMeta(w *sourceWriter, st TplStruct, str
 	w.Line("\tif s == nil { return }")
 	w.Linef("\t*s = %s{}", structName)
 	for _, field := range st.Fields {
-		if field.Type.Kind == TplKindEnum && !field.Type.IsList {
+		if field.Type.Kind == TplKindEnum && !isTplList(field.Type) {
 			fieldName := PascalCase(field.Name)
 			enumName := PascalCase(field.Type.Name)
 			w.Linef("\ts.%s = %s()", fieldName, g.enumDefaultName(enumName))

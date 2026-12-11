@@ -3,26 +3,78 @@ package internal
 import "fmt"
 
 func (r *resolver) resolveType(t TypeRef, allowNil bool) (IRType, error) {
-	if t.Name == "" {
-		return IRType{}, fmt.Errorf("类型名为空")
+	// ASTs produced before generic syntax used IsList on a named node. Fold
+	// that representation into the recursive form at the semantic boundary.
+	if t.Kind == TypeRefNamed && t.IsList {
+		t = TypeRef{Kind: TypeRefList, Element: &TypeRef{Kind: TypeRefNamed, Name: t.Name}}
 	}
-
-	if t.Name == "nil" {
-		if !allowNil || t.IsList {
-			return IRType{}, fmt.Errorf("nil 仅允许作为 API 非数组返回类型")
+	switch t.Kind {
+	case TypeRefList:
+		if t.Element == nil {
+			return IRType{}, fmt.Errorf("list 缺少元素类型")
 		}
-		return IRType{Name: "nil", Kind: IRKindNil}, nil
+		child, err := r.resolveType(*t.Element, false)
+		if err != nil {
+			return IRType{}, fmt.Errorf("列表元素: %w", err)
+		}
+		return IRType{Kind: IRKindList, Element: &child}, nil
+	case TypeRefMap:
+		if t.Key == nil || t.Value == nil {
+			return IRType{}, fmt.Errorf("map 缺少键或值类型")
+		}
+		key, err := r.resolveType(*t.Key, false)
+		if err != nil {
+			return IRType{}, fmt.Errorf("Map 键: %w", err)
+		}
+		if !validMapKey(key) {
+			return IRType{}, fmt.Errorf("不支持的 map 键类型: %s", irTypeDisplayName(key))
+		}
+		value, err := r.resolveType(*t.Value, false)
+		if err != nil {
+			return IRType{}, fmt.Errorf("Map 值: %w", err)
+		}
+		return IRType{Kind: IRKindMap, Key: &key, Value: &value}, nil
+	case TypeRefNamed:
+		if t.Name == "" {
+			return IRType{}, fmt.Errorf("类型名为空")
+		}
+		if t.Name == "nil" {
+			if !allowNil {
+				return IRType{}, fmt.Errorf("nil 仅允许作为 API 非数组返回类型")
+			}
+			return IRType{Name: "nil", Kind: IRKindNil}, nil
+		}
+		if _, ok := baseTypes[t.Name]; ok {
+			return IRType{Name: t.Name, Kind: IRKindBase}, nil
+		}
+		if _, ok := r.structDefs[t.Name]; ok {
+			return IRType{Name: t.Name, Kind: IRKindStruct}, nil
+		}
+		if _, ok := r.enumDefs[t.Name]; ok {
+			return IRType{Name: t.Name, Kind: IRKindEnum}, nil
+		}
+		return IRType{}, fmt.Errorf("未定义类型: %s", t.Name)
+	default:
+		return IRType{}, fmt.Errorf("未知类型节点")
 	}
+}
 
-	if _, ok := baseTypes[t.Name]; ok {
-		return IRType{Name: t.Name, Kind: IRKindBase, IsList: t.IsList}, nil
+func validMapKey(t IRType) bool {
+	if t.Kind == IRKindEnum {
+		return true
 	}
-	if _, ok := r.structDefs[t.Name]; ok {
-		return IRType{Name: t.Name, Kind: IRKindStruct, IsList: t.IsList}, nil
-	}
-	if _, ok := r.enumDefs[t.Name]; ok {
-		return IRType{Name: t.Name, Kind: IRKindEnum, IsList: t.IsList}, nil
-	}
+	return t.Kind == IRKindBase && (t.Name == "i8" || t.Name == "u8" || t.Name == "i16" || t.Name == "u16" || t.Name == "i32" || t.Name == "u32" || t.Name == "i64" || t.Name == "u64" || t.Name == "text")
+}
 
-	return IRType{}, fmt.Errorf("未定义类型: %s", t.Name)
+func irTypeDisplayName(t IRType) string {
+	if t.Name != "" {
+		return t.Name
+	}
+	if t.Kind == IRKindList {
+		return "list"
+	}
+	if t.Kind == IRKindMap {
+		return "map"
+	}
+	return "unknown"
 }

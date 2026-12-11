@@ -9,6 +9,22 @@ func NewTsGenerator(cfg Config) *TsGenerator {
 }
 
 func (g *TsGenerator) getTsType(t TplType) string {
+	if t.Kind == TplKindList || t.IsList {
+		if t.Kind == TplKindList && t.Element != nil {
+			return g.getTsType(*t.Element) + "[]"
+		}
+		if t.Kind == TplKindList {
+			return "any[]"
+		}
+		t.IsList = false
+		return g.getTsType(t) + "[]"
+	}
+	if t.Kind == TplKindMap {
+		if t.Key == nil || t.Value == nil {
+			return "Map<any, any>"
+		}
+		return "Map<" + g.getTsType(*t.Key) + ", " + g.getTsType(*t.Value) + ">"
+	}
 	switch t.Name {
 	case "i8", "u8", "i16", "u16", "i32", "u32", "f32", "f64":
 		return "number"
@@ -28,11 +44,7 @@ func (g *TsGenerator) getTsLogicType(t TplType) string {
 	if t.Name == "nil" {
 		return "void"
 	}
-	base := g.getTsType(TplType{Name: t.Name, Kind: t.Kind})
-	if !t.IsList {
-		return base
-	}
-	return base + "[]"
+	return g.getTsType(t)
 }
 
 func (g *TsGenerator) getTsValue(name string) string {

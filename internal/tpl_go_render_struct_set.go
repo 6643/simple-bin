@@ -33,17 +33,17 @@ func (g *GoGenerator) renderStructSet(w *sourceWriter, st TplStruct, structName,
 		ref := "s." + fieldName
 		switch {
 		case field.Type.Name == "bool":
-		case field.Type.Kind == TplKindBase && !field.Type.IsList && field.Type.Name == "text":
+		case field.Type.Kind == TplKindBase && !isTplList(field.Type) && field.Type.Name == "text":
 			w.Linef("\tif err := SetText(buf, %sState, %s); err != nil { return fmt.Errorf(\"Set%s %s: %%w\", err) }", CamelCase(fieldName), ref, structName, fieldName)
-		case field.Type.Kind == TplKindBase && !field.Type.IsList && field.Type.Name == "bin":
+		case field.Type.Kind == TplKindBase && !isTplList(field.Type) && field.Type.Name == "bin":
 			w.Linef("\tif err := SetBin(buf, %sState, %s); err != nil { return fmt.Errorf(\"Set%s %s: %%w\", err) }", CamelCase(fieldName), ref, structName, fieldName)
-		case field.Type.Kind == TplKindBase && field.Type.IsList:
+		case isTplList(field.Type) && tplElement(field.Type).Kind == TplKindBase:
 			w.Linef("\tif err := %s; err != nil { return fmt.Errorf(\"Set%s %s: %%w\", err) }", g.listSetCall(field.Type, ref, CamelCase(fieldName)+"State"), structName, fieldName)
-		case field.Type.Kind == TplKindStruct && field.Type.IsList:
-			typeName := PascalCase(field.Type.Name)
+		case isTplList(field.Type) && tplElement(field.Type).Kind == TplKindStruct:
+			typeName := PascalCase(tplElement(field.Type).Name)
 			w.Linef("\tif err := set%sListBody(buf, %sState, %s); err != nil { return fmt.Errorf(\"Set%s %s: %%w\", err) }", typeName, CamelCase(fieldName), ref, structName, fieldName)
-		case field.Type.Kind == TplKindEnum && field.Type.IsList:
-			typeName := PascalCase(field.Type.Name)
+		case isTplList(field.Type) && tplElement(field.Type).Kind == TplKindEnum:
+			typeName := PascalCase(tplElement(field.Type).Name)
 			w.Linef("\tif err := set%sListBody(buf, %sState, %s); err != nil { return fmt.Errorf(\"Set%s %s: %%w\", err) }", typeName, CamelCase(fieldName), ref, structName, fieldName)
 		case field.Type.Kind == TplKindStruct:
 			typeName := PascalCase(field.Type.Name)

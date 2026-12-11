@@ -3,14 +3,7 @@ package internal
 import "fmt"
 
 func (g *TsGenerator) fieldType(t TplType) string {
-	base := g.getTsType(TplType{Name: t.Name, Kind: t.Kind})
-	switch t.Kind {
-	case TplKindEnum, TplKindStruct:
-		base = "_." + base
-	}
-	if t.IsList {
-		return base + "[]"
-	}
+	base := g.tsQualifiedType(t)
 	if t.Kind == TplKindStruct {
 		return base + " | null"
 	}
@@ -18,7 +11,7 @@ func (g *TsGenerator) fieldType(t TplType) string {
 }
 
 func (g *TsGenerator) defaultValue(t TplType) string {
-	if t.IsList {
+	if isTplList(t) {
 		return "[]"
 	}
 	switch t.Kind {
@@ -40,13 +33,13 @@ func (g *TsGenerator) headerBits(st TplStruct) int {
 }
 
 func (g *TsGenerator) tagWidth(t TplType) int {
-	if t.Name == "bool" && !t.IsList {
+	if t.Name == "bool" && !isTplList(t) {
 		return 1
 	}
-	if t.Kind == TplKindBase && (t.Name == "text" || t.Name == "bin" || t.IsList) {
+	if t.Kind == TplKindBase && (t.Name == "text" || t.Name == "bin" || isTplList(t)) {
 		return 2
 	}
-	if t.IsList {
+	if isTplList(t) {
 		return 2
 	}
 	return 1
@@ -54,7 +47,7 @@ func (g *TsGenerator) tagWidth(t TplType) int {
 
 func (g *TsGenerator) nonDefaultExpr(t TplType, ref string) string {
 	switch {
-	case t.IsList:
+	case isTplList(t):
 		return fmt.Sprintf("!rt.isArrayValue(%s) || %s.length !== 0", ref, ref)
 	case t.Kind == TplKindStruct:
 		return fmt.Sprintf("!_.isZero%s(%s as any)", PascalCase(t.Name), ref)
