@@ -81,3 +81,39 @@ func GetMapBody[K comparable, V any](buf *bytes.Buffer, count int, getKey func(*
 	}
 	return values, nil
 }
+
+func SizeValueList[T any](values []T, sizeItem func(T) (int, error)) (int, error) {
+	size := 0
+	for i, value := range values {
+		itemSize, err := sizeItem(value)
+		if err != nil {
+			return 0, fmt.Errorf("value list[%d]: %w", i, err)
+		}
+		size += itemSize
+	}
+	return size, nil
+}
+
+func SetValueList[T any](buf *bytes.Buffer, values []T, setItem func(*bytes.Buffer, T) error) error {
+	for i, value := range values {
+		if err := setItem(buf, value); err != nil {
+			return fmt.Errorf("value list[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
+func GetValueList[T any](buf *bytes.Buffer, count int, getItem func(*bytes.Buffer) (T, error)) ([]T, error) {
+	if count < 0 {
+		return nil, fmt.Errorf("value list count is negative: %d", count)
+	}
+	values := make([]T, count)
+	for i := range values {
+		value, err := getItem(buf)
+		if err != nil {
+			return nil, fmt.Errorf("value list[%d]: %w", i, err)
+		}
+		values[i] = value
+	}
+	return values, nil
+}
