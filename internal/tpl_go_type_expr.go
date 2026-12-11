@@ -17,7 +17,7 @@ func (g *GoGenerator) tagWidth(t TplType) int {
 	if t.Kind == TplKindBase && (t.Name == "text" || t.Name == "bin" || isTplList(t)) {
 		return 2
 	}
-	if isTplList(t) {
+	if isTplList(t) || isTplMap(t) {
 		return 2
 	}
 	return 1
@@ -25,7 +25,7 @@ func (g *GoGenerator) tagWidth(t TplType) int {
 
 func (g *GoGenerator) nonDefaultExpr(t TplType, ref string) string {
 	switch {
-	case isTplList(t):
+	case isTplList(t), isTplMap(t):
 		return fmt.Sprintf("len(%s) != 0", ref)
 	case t.Kind == TplKindStruct:
 		return fmt.Sprintf("!%s(%s)", g.structIsZeroName(PascalCase(t.Name)), ref)
@@ -51,6 +51,9 @@ func (g *GoGenerator) stateInitLine(field TplStructField, onErr string) string {
 	case field.Type.Kind == TplKindBase && !isTplList(field.Type) && field.Type.Name == "bin":
 		return fmt.Sprintf("%sState, err := BinState(len(%s)); if err != nil { %s }", CamelCase(fieldName), ref, onErr)
 	default:
+		if isTplMap(field.Type) {
+			return fmt.Sprintf("%sState, err := ListCountState(len(%s)); if err != nil { %s }", CamelCase(fieldName), ref, onErr)
+		}
 		return fmt.Sprintf("%sState, err := ListCountState(len(%s)); if err != nil { %s }", CamelCase(fieldName), ref, onErr)
 	}
 }

@@ -9,6 +9,11 @@ func (g *GoGenerator) renderStructSize(w *sourceWriter, st TplStruct, structName
 		ref := "s." + fieldName
 		sizeVar := "fieldSize" + fieldName
 		switch {
+		case isTplMap(field.Type):
+			key, sizeValue := g.mapFieldSizeCallbacks(field.Type)
+			w.Linef("\t%s, err := SizeMapBody(%s, %s, %s)", sizeVar, ref, key, sizeValue)
+			w.Linef("\tif err != nil { return 0, fmt.Errorf(\"Size%s %s: %%w\", err) }", structName, fieldName)
+			w.Linef("\tsize += %s", sizeVar)
 		case field.Type.Name == "bool":
 		case field.Type.Kind == TplKindBase && !isTplList(field.Type) && field.Type.Name == "text":
 			w.Linef("\t%s, err := SizeText(%s)", sizeVar, ref)

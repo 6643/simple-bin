@@ -32,6 +32,9 @@ func (g *GoGenerator) renderStructSet(w *sourceWriter, st TplStruct, structName,
 		fieldName := PascalCase(field.Name)
 		ref := "s." + fieldName
 		switch {
+		case isTplMap(field.Type):
+			key, value := g.mapFieldSetCallbacks(field.Type)
+			w.Linef("\tif err := SetMapBody(buf, %s, %s, %s); err != nil { return fmt.Errorf(\"Set%s %s: %%w\", err) }", ref, key, value, structName, fieldName)
 		case field.Type.Name == "bool":
 		case field.Type.Kind == TplKindBase && !isTplList(field.Type) && field.Type.Name == "text":
 			w.Linef("\tif err := SetText(buf, %sState, %s); err != nil { return fmt.Errorf(\"Set%s %s: %%w\", err) }", CamelCase(fieldName), ref, structName, fieldName)

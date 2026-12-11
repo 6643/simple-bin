@@ -39,6 +39,16 @@ func (g *GoGenerator) renderStructGet(w *sourceWriter, st TplStruct, structName,
 		fieldName := PascalCase(field.Name)
 		ref := "s." + fieldName
 		switch {
+		case isTplMap(field.Type):
+			key, value := g.mapFieldGetCallbacks(field.Type)
+			w.Linef("\tvar value%s map[%s]%s", fieldName, g.getGoType(*field.Type.Key), g.getGoType(*field.Type.Value))
+			w.Linef("\tif %sState > 1 { return fmt.Errorf(\"Get%s %s: invalid map state %%d\", %sState) }", CamelCase(fieldName), structName, fieldName, CamelCase(fieldName))
+			w.Linef("\tif %sState == 1 {", CamelCase(fieldName))
+			w.Linef("\t\tcount, err := GetU8(buf); if err != nil { return fmt.Errorf(\"Get%s %s: %%w\", err) }", structName, fieldName)
+			w.Linef("\t\tif count == 0 { return fmt.Errorf(\"Get%s %s: non-empty map has zero count\") }", structName, fieldName)
+			w.Linef("\t\tvalue%s, err = GetMapBody(buf, int(count), %s, %s); if err != nil { return fmt.Errorf(\"Get%s %s: %%w\", err) }", fieldName, key, value, structName, fieldName)
+			w.Line("\t}")
+			w.Linef("\t%s = value%s", ref, fieldName)
 		case field.Type.Name == "bool":
 			w.Linef("\t%s = %sState", ref, CamelCase(fieldName))
 		case field.Type.Kind == TplKindBase && !isTplList(field.Type) && field.Type.Name == "text":

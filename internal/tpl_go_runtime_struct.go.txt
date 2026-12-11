@@ -110,6 +110,15 @@ func SliceField[T any, V any](label string, get func(*T) []V, validate func([]V)
 	}
 }
 
+func MapField[T any, K comparable, V any](label string, get func(*T) map[K]V, validate func(map[K]V) error, equal func(map[K]V, map[K]V) bool) StructField[T] {
+	return StructField[T]{
+		Label: label,
+		IsZero: func(value *T) bool { return len(get(value)) == 0 },
+		Validate: func(value *T) error { return validate(get(value)) },
+		Equal: func(left, right *T) bool { return equal(get(left), get(right)) },
+	}
+}
+
 func PtrField[T any, V any](label string, get func(*T) *V, validate func(*V) error, isZero func(*V) bool, equal func(*V, *V) bool) StructField[T] {
 	return StructField[T]{
 		Label:    label,

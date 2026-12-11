@@ -103,6 +103,12 @@ func (g *GoGenerator) goStructFieldMetaExpr(structName string, field TplStructFi
 	ref := fmt.Sprintf("func(s *%s) %s { return s.%s }", structName, g.getGoLogicType(field.Type), fieldName)
 
 	switch {
+	case isTplMap(field.Type):
+		key, sizeValue := g.mapFieldSizeCallbacks(field.Type)
+		keyType := g.getGoType(*field.Type.Key)
+		valueType := g.getGoType(*field.Type.Value)
+		equalValue := g.goValueEqExpr(*field.Type.Value, "leftValue", "rightValue")
+		return fmt.Sprintf("MapField[%s, %s, %s](%q, %s, func(values map[%s]%s) error { _, err := SizeMapBody(values, %s, %s); return err }, func(left, right map[%s]%s) bool { if len(left) != len(right) { return false }; for key, leftValue := range left { rightValue, ok := right[key]; if !ok || !(%s) { return false } }; return true })", structName, keyType, valueType, label, ref, keyType, valueType, key, sizeValue, keyType, valueType, equalValue)
 	case field.Type.Name == "text" && !isTplList(field.Type):
 		return fmt.Sprintf("TextField[%s](%q, %s)", structName, label, ref)
 	case field.Type.Name == "bin" && !isTplList(field.Type):

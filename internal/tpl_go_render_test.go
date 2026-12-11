@@ -2,9 +2,99 @@ package internal
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestGoGeneratorWritesRecursiveMapFieldCodec(t *testing.T) {
+	tmpDir := t.TempDir()
+	g := NewGoGenerator(Config{GoDir: tmpDir})
+	text := TplType{Name: "text", Kind: TplKindBase}
+	u32 := TplType{Name: "u32", Kind: TplKindBase}
+	mapType := TplType{Kind: TplKindMap, Key: &text, Value: &u32}
+	status := TplType{Name: "status", Kind: TplKindEnum}
+	item := TplType{Name: "item", Kind: TplKindStruct}
+	itemMap := TplType{Kind: TplKindMap, Key: &status, Value: &item}
+	listU32 := TplType{Kind: TplKindList, Element: &u32}
+	nestedMap := TplType{Kind: TplKindMap, Key: &text, Value: &listU32}
+	deepMap := TplType{Kind: TplKindMap, Key: &text, Value: &nestedMap}
+	listOfMaps := TplType{Kind: TplKindList, Element: &mapType}
+	listNestedMap := TplType{Kind: TplKindMap, Key: &text, Value: &listOfMaps}
+	schema := &TplSchema{
+		Enums: []TplEnum{{Name: "status", Children: []TplEnumChild{{ID: 1, Name: "active"}}}},
+		Structs: []TplStruct{
+			{Name: "item", Fields: []TplStructField{{Name: "value", Type: u32}}},
+			{Name: "inventory", Fields: []TplStructField{{Name: "counts", Type: mapType}, {Name: "items", Type: itemMap}, {Name: "nested", Type: nestedMap}, {Name: "deep", Type: deepMap}, {Name: "listNested", Type: listNestedMap}}},
+		},
+	}
+	if err := g.Generate(schema); err != nil {
+		t.Fatalf("generate Go: %v", err)
+	}
+	content, err := os.ReadFile(filepath.Join(tmpDir, "sb", "schema.gen.go"))
+	if err != nil {
+		t.Fatalf("read generated schema: %v", err)
+	}
+	generated := string(content)
+	assertContains(t, generated, "Counts map[string]uint32")
+	assertContains(t, generated, "SizeMapBody(s.Counts")
+	assertContains(t, generated, "SetMapBody(buf, s.Counts")
+	assertContains(t, generated, "GetMapBody(buf, int(count)")
+	assertContains(t, generated, "MapField[Inventory, string, uint32]")
+	assertContains(t, generated, "MapField[Inventory, Status, *Item]")
+	assertContains(t, generated, "MapField[Inventory, string, []uint32]")
+	assertContains(t, generated, "MapField[Inventory, string, map[string][]uint32]")
+	assertContains(t, generated, "MapField[Inventory, string, []map[string]uint32]")
+	module := "module mapfieldtest\n\ngo 1.26.0\n"
+	packageDir := filepath.Join(tmpDir, "sb")
+	if err := os.WriteFile(filepath.Join(packageDir, "go.mod"), []byte(module), 0o600); err != nil {
+		t.Fatalf("write generated module: %v", err)
+	}
+	testSource := `package sb
+import (
+  "bytes"
+  "testing"
+)
+func TestMapRoundTripAndOrdering(t *testing.T) {
+	left := &Inventory{Counts: map[string]uint32{"b": 2, "a": 1}, Items: map[Status]*Item{StatusActive: {Value: 9}}, Nested: map[string][]uint32{"z": {3, 4}, "a": {1, 2}}, Deep: map[string]map[string][]uint32{"outer": {"inner": {8, 9}}}, ListNested: map[string][]map[string]uint32{"outer": {{"inner": 8}}}}
+	right := &Inventory{Counts: map[string]uint32{"a": 1, "b": 2}, Items: map[Status]*Item{StatusActive: {Value: 9}}, Nested: map[string][]uint32{"a": {1, 2}, "z": {3, 4}}, Deep: map[string]map[string][]uint32{"outer": {"inner": {8, 9}}}, ListNested: map[string][]map[string]uint32{"outer": {{"inner": 8}}}}
+  var first, second bytes.Buffer
+  if err := SetInventory(&first, left); err != nil { t.Fatal(err) }
+  if err := SetInventory(&second, right); err != nil { t.Fatal(err) }
+  if !bytes.Equal(first.Bytes(), second.Bytes()) { t.Fatalf("map bytes differ: %x != %x", first.Bytes(), second.Bytes()) }
+  var decoded Inventory
+  if err := GetInventory(&first, &decoded); err != nil { t.Fatal(err) }
+  if !EqInventory(left, &decoded) { t.Fatalf("round trip mismatch: %#v", decoded) }
+}
+func TestMapRejectsDuplicateKey(t *testing.T) {
+  input := bytes.NewBuffer([]byte{0x40})
+  if err := SetU8(input, 2); err != nil { t.Fatal(err) }
+  for range 2 {
+    if err := SetU8(input, 1); err != nil { t.Fatal(err) }
+    if err := SetText(input, 1, "a"); err != nil { t.Fatal(err) }
+    if err := SetU32(input, 1); err != nil { t.Fatal(err) }
+  }
+  var decoded Inventory
+  if err := GetInventory(input, &decoded); err == nil { t.Fatal("expected duplicate-key error") }
+}
+func TestMapRejectsInvalidStateAndZeroCount(t *testing.T) {
+  for _, data := range [][]byte{{0x80}, {0x40, 0}} {
+    var decoded Inventory
+    if err := GetInventory(bytes.NewBuffer(data), &decoded); err == nil { t.Fatalf("expected malformed map rejection for %x", data) }
+  }
+}
+`
+	if err := os.WriteFile(filepath.Join(packageDir, "schema_map_test.go"), []byte(testSource), 0o600); err != nil {
+		t.Fatalf("write generated package test: %v", err)
+	}
+	command := exec.Command("go", "test", ".")
+	command.Dir = packageDir
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("generated package tests failed: %v\n%s", err, strings.TrimSpace(string(output)))
+	}
+}
 
 func TestGoGeneratorWritesSchemaFile(t *testing.T) {
 	tmpDir := t.TempDir()
