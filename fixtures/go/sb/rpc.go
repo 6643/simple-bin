@@ -3,6 +3,7 @@ package sb
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -274,6 +275,173 @@ func CallUserSetSimInfo(c *Client, ctx context.Context, info *SimInfo) (errCode 
 		return RpcRespErr
 	}
 	return status
+}
+
+// CallMapEcho map input and output exercise recursive RPC values
+func CallMapEcho(c *Client, ctx context.Context, values map[string]uint32) (result map[string]uint32, errCode RpcErrCode) {
+	var buf bytes.Buffer
+	{
+		if err := func() error {
+			state, err := ListCountState(len(values))
+			if err != nil {
+				return err
+			}
+			if err := SetU8(&buf, state); err != nil {
+				return err
+			}
+			if state == 1 {
+				return SetMapBody(&buf, values, func(key string) ([]byte, error) {
+					var keyBuf bytes.Buffer
+					state, err := TextState(len(key))
+					if err != nil {
+						return nil, err
+					}
+					if err := SetU8(&keyBuf, state); err != nil {
+						return nil, err
+					}
+					if err := SetText(&keyBuf, state, key); err != nil {
+						return nil, err
+					}
+					return keyBuf.Bytes(), nil
+				}, func(valueBuf *bytes.Buffer, value uint32) error { return SetU32(valueBuf, value) })
+			}
+			return nil
+		}(); err != nil {
+			return result, RpcReqErr
+		}
+	}
+
+	body, status := doClient(c, ctx, "/map.echo", buf.Bytes())
+	if status != RpcOk {
+		return result, status
+	}
+	respBuf := bytes.NewBuffer(body)
+	{
+		value, err := func() (map[string]uint32, error) {
+			state, err := GetU8(respBuf)
+			if err != nil {
+				return nil, err
+			}
+			if state == 0 {
+				return nil, nil
+			}
+			if state != 1 {
+				return nil, fmt.Errorf("invalid map state: %d", state)
+			}
+			count, err := GetU8(respBuf)
+			if err != nil {
+				return nil, err
+			}
+			if count == 0 {
+				return nil, fmt.Errorf("non-empty map has zero count")
+			}
+			return GetMapBody(respBuf, int(count), func(keyBuf *bytes.Buffer) (string, error) {
+				state, err := GetU8(keyBuf)
+				if err != nil {
+					return "", err
+				}
+				return GetText(keyBuf, state)
+			}, func(valueBuf *bytes.Buffer) (uint32, error) { return GetU32(valueBuf) })
+		}()
+		if err != nil {
+			return result, RpcRespErr
+		}
+		result = value
+	}
+	if respBuf.Len() != 0 {
+		return result, RpcRespErr
+	}
+	return result, status
+}
+
+func CallMapGetNested(c *Client, ctx context.Context) (result map[string][]map[uint8]string, errCode RpcErrCode) {
+	var buf bytes.Buffer
+
+	body, status := doClient(c, ctx, "/map.get_nested", buf.Bytes())
+	if status != RpcOk {
+		return result, status
+	}
+	respBuf := bytes.NewBuffer(body)
+	{
+		value, err := func() (map[string][]map[uint8]string, error) {
+			state, err := GetU8(respBuf)
+			if err != nil {
+				return nil, err
+			}
+			if state == 0 {
+				return nil, nil
+			}
+			if state != 1 {
+				return nil, fmt.Errorf("invalid map state: %d", state)
+			}
+			count, err := GetU8(respBuf)
+			if err != nil {
+				return nil, err
+			}
+			if count == 0 {
+				return nil, fmt.Errorf("non-empty map has zero count")
+			}
+			return GetMapBody(respBuf, int(count), func(keyBuf *bytes.Buffer) (string, error) {
+				state, err := GetU8(keyBuf)
+				if err != nil {
+					return "", err
+				}
+				return GetText(keyBuf, state)
+			}, func(valueBuf *bytes.Buffer) ([]map[uint8]string, error) {
+				state, err := GetU8(valueBuf)
+				if err != nil {
+					return nil, err
+				}
+				if state == 0 {
+					return []map[uint8]string{}, nil
+				}
+				if state != 1 {
+					return nil, fmt.Errorf("invalid list state: %d", state)
+				}
+				count, err := GetU8(valueBuf)
+				if err != nil {
+					return nil, err
+				}
+				if count == 0 {
+					return nil, fmt.Errorf("non-empty list has zero count")
+				}
+				return GetValueList(valueBuf, int(count), func(itemBuf *bytes.Buffer) (map[uint8]string, error) {
+					state, err := GetU8(itemBuf)
+					if err != nil {
+						return nil, err
+					}
+					if state == 0 {
+						return nil, nil
+					}
+					if state != 1 {
+						return nil, fmt.Errorf("invalid map state: %d", state)
+					}
+					count, err := GetU8(itemBuf)
+					if err != nil {
+						return nil, err
+					}
+					if count == 0 {
+						return nil, fmt.Errorf("non-empty map has zero count")
+					}
+					return GetMapBody(itemBuf, int(count), func(keyBuf *bytes.Buffer) (uint8, error) { return GetU8(keyBuf) }, func(valueBuf *bytes.Buffer) (string, error) {
+						state, err := GetU8(valueBuf)
+						if err != nil {
+							return "", err
+						}
+						return GetText(valueBuf, state)
+					})
+				})
+			})
+		}()
+		if err != nil {
+			return result, RpcRespErr
+		}
+		result = value
+	}
+	if respBuf.Len() != 0 {
+		return result, RpcRespErr
+	}
+	return result, status
 }
 
 // CallGetCount 获取数量

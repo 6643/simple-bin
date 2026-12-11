@@ -27,10 +27,10 @@ BaseInfo {
   score_f64 f64
   title text
   payload bin
-  labels [text]
-  blobs [bin]
-  counters [u32]
-  codes [RpcCode]
+  labels list<text>
+  blobs list<bin>
+  counters list<u32>
+  codes list<RpcCode>
 }
 
 ExtendedInfo {
@@ -38,7 +38,9 @@ ExtendedInfo {
   ...BaseInfo
   status AccountStatus
   access AccessLevel
-  history [BaseInfo]
+  history list<BaseInfo>
+  amounts map<text, u32>
+  codesByName map<RpcCode, list<text>>
 }
 
 // 单段 API 名称

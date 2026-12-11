@@ -279,6 +279,15 @@ func buildCrossWireCases() []crossWireCase {
 	getBinBoundary := seqBytes(256)
 
 	return []crossWireCase{
+		structWireCase("struct.mapFixture.empty", "struct.mapFixture", &MapFixture{}, SetMapFixture, ReadMapFixture, EqMapFixture),
+		structWireCase("struct.mapFixture.rich", "struct.mapFixture", &MapFixture{
+			Values:   map[string]uint32{"z": 9, "a": 1, "中": 3},
+			ByStatus: map[SimOperator]string{SimOperatorYd: "mobile", SimOperatorZz: "telecom"},
+			Nested:   map[string][]map[uint8]string{"items": {{2: "two", 1: "one"}, {}}},
+		}, SetMapFixture, ReadMapFixture, EqMapFixture),
+		mapTextU32WireCase("api.map.echo.req", map[string]uint32{"z": 9, "a": 1, "中": 3}),
+		mapTextU32WireCase("api.map.echo.req.empty", map[string]uint32{}),
+		mapTextU32WireCase("api.map.echo.resp", map[string]uint32{"中": 3, "z": 9, "a": 1}),
 		structWireCase("struct.recharge.zero", "struct.recharge", rechargeZero, SetRecharge, ReadRecharge, EqRecharge),
 		structWireCase("struct.recharge.rich", "struct.recharge", rechargeRich, SetRecharge, ReadRecharge, EqRecharge),
 		structWireCase("struct.recharge.list255", "struct.recharge", rechargeBoundary, SetRecharge, ReadRecharge, EqRecharge),
@@ -313,6 +322,16 @@ func buildCrossWireCases() []crossWireCase {
 
 func buildCrossWireRejectCases() []crossWireRejectCase {
 	return []crossWireRejectCase{
+		{
+			name: "struct.mapFixture.duplicate_key",
+			kind: "struct.mapFixture",
+			hex:  "40020101610100000001016102000000",
+			verifyLocal: func(data []byte) error {
+				_, err := ReadMapFixture(bytes.NewBuffer(data))
+				return err
+			},
+			wantContains: "duplicate",
+		},
 		{
 			name: "struct.simInfo.non_zero_padding",
 			kind: "struct.simInfo",
@@ -670,6 +689,126 @@ func structWireCase[T any](name string, kind string, value *T, set func(*bytes.B
 			return nil
 		},
 	}
+}
+
+func mapTextU32WireCase(name string, value map[string]uint32) crossWireCase {
+	return crossWireCase{
+		name: name,
+		kind: "api.map.echo.map",
+		encode: func() ([]byte, error) {
+			state, err := ListCountState(len(value))
+			if err != nil {
+				return nil, err
+			}
+			var buf bytes.Buffer
+			if err := SetU8(&buf, state); err != nil {
+				return nil, err
+			}
+			if state == 0 {
+				return bytes.Clone(buf.Bytes()), nil
+			}
+			err = SetMapBody(&buf, value, func(key string) ([]byte, error) {
+				var keyBuf bytes.Buffer
+				keyState, err := TextState(len(key))
+				if err != nil {
+					return nil, err
+				}
+				if err := SetU8(&keyBuf, keyState); err != nil {
+					return nil, err
+				}
+				if err := SetText(&keyBuf, keyState, key); err != nil {
+					return nil, err
+				}
+				return keyBuf.Bytes(), nil
+			}, func(buf *bytes.Buffer, item uint32) error { return SetU32(buf, item) })
+			if err != nil {
+				return nil, err
+			}
+			return bytes.Clone(buf.Bytes()), nil
+		},
+		verify: func(data []byte) error {
+			buf := bytes.NewBuffer(data)
+			state, err := GetU8(buf)
+			if err != nil {
+				return err
+			}
+			if state > 1 {
+				return fmt.Errorf("invalid map state: %d", state)
+			}
+			count := 0
+			if state == 1 {
+				encodedCount, err := GetU8(buf)
+				if err != nil {
+					return err
+				}
+				if encodedCount == 0 {
+					return fmt.Errorf("non-empty map has zero count")
+				}
+				count = int(encodedCount)
+			}
+			got := make(map[string]uint32, count)
+			if count > 0 {
+				got, err = GetMapBody(buf, count, func(buf *bytes.Buffer) (string, error) {
+					keyState, err := GetU8(buf)
+					if err != nil {
+						return "", err
+					}
+					return GetText(buf, keyState)
+				}, GetU32)
+				if err != nil {
+					return err
+				}
+			}
+			if buf.Len() != 0 {
+				return fmt.Errorf("leftover bytes: %d", buf.Len())
+			}
+			if !mapsEqual(value, got) {
+				return fmt.Errorf("decoded map mismatch: got %v want %v", got, value)
+			}
+			var re bytes.Buffer
+			reState, err := ListCountState(len(got))
+			if err != nil {
+				return err
+			}
+			if err := SetU8(&re, reState); err != nil {
+				return err
+			}
+			if reState != 0 {
+				if err := SetMapBody(&re, got, func(key string) ([]byte, error) {
+					var keyBuf bytes.Buffer
+					keyState, err := TextState(len(key))
+					if err != nil {
+						return nil, err
+					}
+					if err := SetU8(&keyBuf, keyState); err != nil {
+						return nil, err
+					}
+					if err := SetText(&keyBuf, keyState, key); err != nil {
+						return nil, err
+					}
+					return keyBuf.Bytes(), nil
+				}, func(buf *bytes.Buffer, item uint32) error { return SetU32(buf, item) }); err != nil {
+					return err
+				}
+			}
+			if !bytes.Equal(data, re.Bytes()) {
+				return fmt.Errorf("re-encoded bytes mismatch")
+			}
+			return nil
+		},
+	}
+}
+
+func mapsEqual(left, right map[string]uint32) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for key, value := range left {
+		if right[key] != value {
+			return false
+		}
+	}
+	return true
 }
 
 func emptyWireCase(name string, kind string) crossWireCase {

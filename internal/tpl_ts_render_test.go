@@ -233,6 +233,7 @@ func TestTsGeneratorWritesRecursiveMapCodec(t *testing.T) {
 	}
 	sbDir := filepath.Join(tmpDir, "sb")
 	structText := mustReadFile(t, filepath.Join(sbDir, "struct_inventory.ts"))
+	assertContains(t, structText, "const inventoryHeaderWidths = [2, 2, 2] as const;")
 	assertContains(t, structText, "Map<string, number>")
 	assertContains(t, structText, "Map<Status, number[]>")
 	assertContains(t, structText, "new Map()")

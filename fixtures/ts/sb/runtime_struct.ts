@@ -238,6 +238,42 @@ export const structField = <T, V>(
     eq: (left, right) => eqValue(left as any, right as any),
 });
 
+export const mapField = <T, K, V>(
+    key: keyof T & string,
+    label: string,
+    encodeKey: (key: K) => [Uint8Array, Err],
+    sizeValue: (value: V) => [number, Err],
+    setValue: (buf: Buffer, value: V) => Err,
+    getKey: (buf: Buffer) => [K, Err],
+    getValue: (buf: Buffer) => [V, Err],
+): StructField<T> => ({
+    key,
+    label,
+    width: 2,
+    defaultValue: () => new Map<K, V>(),
+    headerState: (value) => {
+        const values = value as Map<K, V>;
+        if (!(values instanceof Map)) return [0, new Error("value is not Map")];
+        const [state, err] = rtc.listCountState(values.size);
+        return [state, rtc.errU(err)];
+    },
+    read: (buf, state) => {
+        const [count, err] = rtc.getMapCount(buf, state);
+        if (err !== undefined) return [new Map<K, V>(), err];
+        return count === 0 ? [new Map<K, V>(), undefined] : rtc.getMapBody(buf, count, getKey, getValue);
+    },
+    write: (buf, state, value) => state === 0 ? undefined : rtc.setMapBody(buf, value as Map<K, V>, encodeKey, setValue),
+    validate: (value) => {
+        if (!(value instanceof Map)) return new Error("value is not Map");
+        const [, countErr] = rtc.listCountState(value.size);
+        if (countErr !== null) return rtc.errU(countErr);
+        const [, err] = rtc.sizeMapBody(value, encodeKey, sizeValue);
+        return err;
+    },
+    isZero: (value) => value instanceof Map && value.size === 0,
+    eq: (left, right) => left instanceof Map && right instanceof Map && left.size === right.size && Array.from(left).every(([k, v]) => right.has(k) && right.get(k) === v),
+});
+
 const _arrayState = (value: any): [number, Err] => {
     if (!rtc.isArrayValue(value)) return [0, new Error("value is not array")];
     const [state, err] = rtc.listCountState(value.length);

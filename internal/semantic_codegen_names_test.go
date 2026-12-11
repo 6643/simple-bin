@@ -126,7 +126,7 @@ func TestResolveRejectsStructRefCycles(t *testing.T) {
 		},
 		{
 			name:   "recursion through list",
-			schema: "Node {\n  kids [Node]\n}\n",
+			schema: "Node {\n  kids list<Node>\n}\n",
 			want:   "Node -> Node",
 		},
 	}

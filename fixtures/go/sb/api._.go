@@ -3,6 +3,7 @@ package sb
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -112,6 +113,177 @@ func UserSetSimInfoHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusOK)
+}
+
+func MapEchoHandler(w http.ResponseWriter, r *http.Request) {
+	var values map[string]uint32
+
+	buf, ok := parseRequest(w, r)
+	if !ok {
+		return
+	}
+	{
+		value, err := func() (map[string]uint32, error) {
+			state, err := GetU8(buf)
+			if err != nil {
+				return nil, err
+			}
+			if state == 0 {
+				return nil, nil
+			}
+			if state != 1 {
+				return nil, fmt.Errorf("invalid map state: %d", state)
+			}
+			count, err := GetU8(buf)
+			if err != nil {
+				return nil, err
+			}
+			if count == 0 {
+				return nil, fmt.Errorf("non-empty map has zero count")
+			}
+			return GetMapBody(buf, int(count), func(keyBuf *bytes.Buffer) (string, error) {
+				state, err := GetU8(keyBuf)
+				if err != nil {
+					return "", err
+				}
+				return GetText(keyBuf, state)
+			}, func(valueBuf *bytes.Buffer) (uint32, error) { return GetU32(valueBuf) })
+		}()
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		values = value
+	}
+	if buf.Len() != 0 {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+
+	result, status := map_echo(r.Context(), values)
+	status = normalizeHandlerStatus(r.Context(), status)
+	if !checkStatus(w, status) {
+		return
+	}
+	var body bytes.Buffer
+	{
+		if err := func() error {
+			state, err := ListCountState(len(result))
+			if err != nil {
+				return err
+			}
+			if err := SetU8(&body, state); err != nil {
+				return err
+			}
+			if state == 1 {
+				return SetMapBody(&body, result, func(key string) ([]byte, error) {
+					var keyBuf bytes.Buffer
+					state, err := TextState(len(key))
+					if err != nil {
+						return nil, err
+					}
+					if err := SetU8(&keyBuf, state); err != nil {
+						return nil, err
+					}
+					if err := SetText(&keyBuf, state, key); err != nil {
+						return nil, err
+					}
+					return keyBuf.Bytes(), nil
+				}, func(valueBuf *bytes.Buffer, value uint32) error { return SetU32(valueBuf, value) })
+			}
+			return nil
+		}(); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+	}
+	sendResponse(w, body.Bytes())
+}
+
+func MapGetNestedHandler(w http.ResponseWriter, r *http.Request) {
+	if !parseEmptyRequest(w, r) {
+		return
+	}
+	result, status := map_get_nested(r.Context())
+	status = normalizeHandlerStatus(r.Context(), status)
+	if !checkStatus(w, status) {
+		return
+	}
+	var body bytes.Buffer
+	{
+		if err := func() error {
+			state, err := ListCountState(len(result))
+			if err != nil {
+				return err
+			}
+			if err := SetU8(&body, state); err != nil {
+				return err
+			}
+			if state == 1 {
+				return SetMapBody(&body, result, func(key string) ([]byte, error) {
+					var keyBuf bytes.Buffer
+					state, err := TextState(len(key))
+					if err != nil {
+						return nil, err
+					}
+					if err := SetU8(&keyBuf, state); err != nil {
+						return nil, err
+					}
+					if err := SetText(&keyBuf, state, key); err != nil {
+						return nil, err
+					}
+					return keyBuf.Bytes(), nil
+				}, func(valueBuf *bytes.Buffer, value []map[uint8]string) error {
+					state, err := ListCountState(len(value))
+					if err != nil {
+						return err
+					}
+					if err := SetU8(valueBuf, state); err != nil {
+						return err
+					}
+					if state == 0 {
+						return nil
+					}
+					if err := SetU8(valueBuf, uint8(len(value))); err != nil {
+						return err
+					}
+					return SetValueList(valueBuf, value, func(itemBuf *bytes.Buffer, item map[uint8]string) error {
+						state, err := ListCountState(len(item))
+						if err != nil {
+							return err
+						}
+						if err := SetU8(itemBuf, state); err != nil {
+							return err
+						}
+						if state == 1 {
+							return SetMapBody(itemBuf, item, func(key uint8) ([]byte, error) {
+								var keyBuf bytes.Buffer
+								if err := SetU8(&keyBuf, key); err != nil {
+									return nil, err
+								}
+								return keyBuf.Bytes(), nil
+							}, func(valueBuf *bytes.Buffer, value string) error {
+								state, err := TextState(len(value))
+								if err != nil {
+									return err
+								}
+								if err := SetU8(valueBuf, state); err != nil {
+									return err
+								}
+								return SetText(valueBuf, state, value)
+							})
+						}
+						return nil
+					})
+				})
+			}
+			return nil
+		}(); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+	}
+	sendResponse(w, body.Bytes())
 }
 
 func GetCountHandler(w http.ResponseWriter, r *http.Request) {
@@ -312,6 +484,12 @@ func RegisterApi(mux *http.ServeMux, mws ...Middleware) {
 	mw := composeMiddleware(mws...)
 	mux.HandleFunc("POST /get_count", mw(GetCountHandler))
 	mux.HandleFunc("POST /get_bin", mw(GetBinHandler))
+}
+
+func RegisterMapApi(mux *http.ServeMux, mws ...Middleware) {
+	mw := composeMiddleware(mws...)
+	mux.HandleFunc("POST /map.echo", mw(MapEchoHandler))
+	mux.HandleFunc("POST /map.get_nested", mw(MapGetNestedHandler))
 }
 
 func RegisterUserApi(mux *http.ServeMux, mws ...Middleware) {

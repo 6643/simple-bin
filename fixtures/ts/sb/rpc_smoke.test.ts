@@ -25,6 +25,14 @@ describe("rpc smoke", () => {
         const client = new RpcClient({ host: baseUrl });
         assert.equal(typeof (client as any).userSetSimInfo, "function");
     });
+    test("method mapEcho exists", () => {
+        const client = new RpcClient({ host: baseUrl });
+        assert.equal(typeof (client as any).mapEcho, "function");
+    });
+    test("method mapGetNested exists", () => {
+        const client = new RpcClient({ host: baseUrl });
+        assert.equal(typeof (client as any).mapGetNested, "function");
+    });
     test("method getCount exists", () => {
         const client = new RpcClient({ host: baseUrl });
         assert.equal(typeof (client as any).getCount, "function");

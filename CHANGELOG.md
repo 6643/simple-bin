@@ -1,5 +1,10 @@
 # Changelog
 
+## [2026-12-12 00:00:00] [type: feat] [scope: schema,protocol,fixtures,docs]
+- [新增递归 `list<T>` 与 `map<K, V>` schema 类型, map key 限定为 bool、整数、text 或 enum]
+- [定义 map 按规范化 key 编码字节升序输出, 拒绝归一化碰撞和重复 wire key, 元素上限为 255]
+- [迁移 active schema 与协议文档, 增加 Go/TypeScript fixture 与跨语言 wire 验证]
+
 ## [2026-03-23 01:00:00] [type: fix] [scope: tplgen,go,semantic,docs,test]
 - [新增生成期校验层: Go 产物落盘前先经 `go/parser` + `go/types` 全包类型检查, `PascalCase` 名字折叠 (如 `Info` / `info`) 与 runtime 符号撞名 (如 struct 名 `HeaderSize`) 现在在生成期报错, 不再留到使用方 `go build`]
 - [新增生成期规范化: 按实际标识符使用情况裁剪 import 并 `gofmt` 格式化, 修复空 schema / 纯 enum schema 产物因无用 `fmt` import 而无法编译的问题; 删除 `var _ = slices.Equal[...]` / `var _ = HeaderSize` 这类 compile hack]

@@ -7,6 +7,8 @@
 | user_get_abc |  | OrderStatus | 获取用户的id |
 | user_get_abcd | page u8<br>size u8<br> | OrderStatus | 获取abcd |
 | user_set_sim_info | info SimInfo<br> | Void | 设置sim信息<br>无返回值 |
+| map_echo | values map[text,u32]<br> | map[text,u32] | map input and output exercise recursive RPC values |
+| map_get_nested |  | map[text,[map[u8,text]]] |  |
 | get_count | page u8<br> | u8 | 获取数量 |
 | get_bin | page u8<br> | bin | 获取bin |
 
@@ -76,6 +78,7 @@ func main() {
     
     // Register API handlers (middleware is optional)
     sb.RegisterApi(mux, sb.TimeoutMiddleware(rpcTimeout))
+    sb.RegisterMapApi(mux, sb.TimeoutMiddleware(rpcTimeout))
     sb.RegisterUserApi(mux, sb.TimeoutMiddleware(rpcTimeout))
 
     fmt.Println("Server starting on", server.Addr)
@@ -268,6 +271,13 @@ async function demo() {
 | ban_city | [u32] | 禁发区域 |
 | info | [SimInfo] |  |
 | snapshot | [text] | 套餐截图 |
+
+#### MapFixture
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| values | map[text,u32] |  |
+| by_status | map[SimOperator,text] |  |
+| nested | map[text,[map[u8,text]]] |  |
 
 #### SimInfo
 | Field | Type | Description |

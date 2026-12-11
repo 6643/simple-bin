@@ -42,7 +42,7 @@ func (g *TsGenerator) tagWidth(t TplType) int {
 	if t.Kind == TplKindBase && (t.Name == "text" || t.Name == "bin" || isTplList(t)) {
 		return 2
 	}
-	if isTplList(t) {
+	if isTplList(t) || isTplMap(t) {
 		return 2
 	}
 	return 1

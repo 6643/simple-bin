@@ -45,8 +45,8 @@ OrderStatus = Pending
 Recharge {
     // abcd
     id u32 "_id"
-    type [OrderStatus]
-    phone [text]
+    type list<OrderStatus>
+    phone list<text>
     si SimInfo
 }
 
@@ -95,7 +95,7 @@ Sim{
     // 归属地, 0:随机, 1:收货地
     attribution  u32
     // 选号
-    pick_phone  [SimPickPhone]
+    pick_phone  list<SimPickPhone>
     // 首充渠道
     first_charge_link  text
     // 首充金额
@@ -103,10 +103,16 @@ Sim{
     // 首充返额
     first_charge_return  text
     // 禁发区域
-    ban_city  [u32]
-    info  [SimInfo]
+    ban_city  list<u32>
+    info  list<SimInfo>
     // 套餐截图
-    snapshot  [text]
+    snapshot  list<text>
+}
+
+MapFixture {
+    values map<text, u32>
+    by_status map<SimOperator, text>
+    nested map<text, list<map<u8, text>>>
 }
 
 SimInfo{
@@ -167,6 +173,10 @@ user.get_abcd(page u8, size u8) =>  OrderStatus
 //设置sim信息
 //无返回值
 user.set_sim_info(info SimInfo) => nil
+
+// map input and output exercise recursive RPC values
+map.echo(values map<text, u32>) => map<text, u32>
+map.get_nested() => map<text, list<map<u8, text>>>
 
 //获取数量
 get_count(page u8) => u8

@@ -2,6 +2,7 @@ package sb
 
 import (
 	"bytes"
+	"fmt"
 	"slices"
 	"testing"
 )
@@ -310,6 +311,101 @@ func TestGetListCountReportsZeroCount(t *testing.T) {
 	}
 	if got, want := err.Error(), "list count state 1 encoded zero count"; got != want {
 		t.Fatalf("error = %q want %q", got, want)
+	}
+}
+
+func TestExistingListWireBytesRemainStable(t *testing.T) {
+	value := &Recharge{
+		Type:  []OrderStatus{OrderStatusPending, OrderStatusSettled},
+		Phone: []string{"", "x"},
+	}
+	var buf bytes.Buffer
+	if err := SetRecharge(&buf, value); err != nil {
+		t.Fatal(err)
+	}
+	want := []byte{0x28, 0x02, 0x40, 0x06, 0x02, 0x10, 0x01, 'x'}
+	if !bytes.Equal(buf.Bytes(), want) {
+		t.Fatalf("list wire bytes changed: got %x, want %x", buf.Bytes(), want)
+	}
+
+	sim := &Sim{
+		BanCity: []uint32{1, 2, 0, 3},
+		Info:    []*SimInfo{nil, {Id: 7, Title: "x"}},
+	}
+	buf.Reset()
+	if err := SetSim(&buf, sim); err != nil {
+		t.Fatal(err)
+	}
+	want = []byte{0x00, 0x00, 0x00, 0x02, 0x80, 0x04, 0xd0, 0x01, 0, 0, 0, 0x02, 0, 0, 0, 0x03, 0, 0, 0, 0x02, 0x40, 0xa0, 0, 0x07, 0, 0, 0, 0x01, 0x78}
+	if !bytes.Equal(buf.Bytes(), want) {
+		t.Fatalf("scalar/struct list wire bytes changed: got %x, want %x", buf.Bytes(), want)
+	}
+}
+
+func TestMapFixtureCanonicalOrderingAndNestedValues(t *testing.T) {
+	first := &MapFixture{
+		Values:   map[string]uint32{"z": 9, "a": 1, "中": 3},
+		ByStatus: map[SimOperator]string{SimOperatorYd: "mobile", SimOperatorZz: "telecom"},
+		Nested: map[string][]map[uint8]string{
+			"items": {{2: "two", 1: "one"}, {}},
+		},
+	}
+	second := &MapFixture{
+		Values:   map[string]uint32{"中": 3, "a": 1, "z": 9},
+		ByStatus: map[SimOperator]string{SimOperatorZz: "telecom", SimOperatorYd: "mobile"},
+		Nested: map[string][]map[uint8]string{
+			"items": {{1: "one", 2: "two"}, {}},
+		},
+	}
+	var firstBuf, secondBuf bytes.Buffer
+	if err := SetMapFixture(&firstBuf, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetMapFixture(&secondBuf, second); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(firstBuf.Bytes(), secondBuf.Bytes()) {
+		t.Fatalf("different insertion orders produced different bytes: %x != %x", firstBuf.Bytes(), secondBuf.Bytes())
+	}
+	decoded, err := ReadMapFixture(bytes.NewBuffer(firstBuf.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !EqMapFixture(first, decoded) {
+		t.Fatalf("nested map roundtrip mismatch: %#v", decoded)
+	}
+}
+
+func TestMapFixtureEmptyDuplicateAndCountBounds(t *testing.T) {
+	var empty bytes.Buffer
+	if err := SetMapFixture(&empty, &MapFixture{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := empty.Bytes(), []byte{0}; !bytes.Equal(got, want) {
+		t.Fatalf("empty map encoding = %x, want %x", got, want)
+	}
+	if _, err := ReadMapFixture(bytes.NewBuffer([]byte{0x40, 2, 1, 1, 'a', 1, 0, 0, 0, 1, 1, 'a', 2, 0, 0, 0})); err == nil {
+		t.Fatal("duplicate wire map key was accepted")
+	}
+
+	values := make(map[string]uint32, 255)
+	for i := 0; i < 255; i++ {
+		values[fmt.Sprintf("k%03d", i)] = uint32(i)
+	}
+	var boundary bytes.Buffer
+	if err := SetMapFixture(&boundary, &MapFixture{Values: values}); err != nil {
+		t.Fatalf("255 entries rejected: %v", err)
+	}
+	values["overflow"] = 256
+	if err := SetMapFixture(&bytes.Buffer{}, &MapFixture{Values: values}); err == nil {
+		t.Fatal("256 entries were accepted")
+	}
+}
+
+func TestMapFixtureRejectsNormalizedEnumKeyCollision(t *testing.T) {
+	value := &MapFixture{ByStatus: map[SimOperator]string{0: "normalized", SimOperatorZz: "canonical"}}
+	if err := SetMapFixture(&bytes.Buffer{}, value); err == nil {
+		t.Fatal("normalized enum key collision was accepted")
 	}
 }
 

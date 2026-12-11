@@ -46,13 +46,14 @@ ResultType          <- NilType
                     / TypeRef
 
 TypeRef             <- ListType
+                    / MapType
                     / BaseType
                     / UserTypeName
-ListType            <- LBracket WS* NonNilTypeName WS* RBracket
-NonNilTypeName      <- BaseType
+ListType            <- "list" !IdentPart WS* LessThan WS* TypeRef WS* GreaterThan
+MapType             <- "map" !IdentPart WS* LessThan WS* MapKeyType WS* Comma WS* TypeRef WS* GreaterThan
+MapKeyType          <- BaseType
                     / UserTypeName
-TypeStart           <- LBracket
-                    / IdentStart
+TypeStart           <- IdentStart
 UserTypeName        <- !NilType Ident
 
 NilType             <- "nil" !IdentPart
@@ -97,8 +98,8 @@ LBrace              <- "{"
 RBrace              <- "}"
 LParen              <- "("
 RParen              <- ")"
-LBracket            <- "["
-RBracket            <- "]"
+LessThan            <- "<"
+GreaterThan         <- ">"
 Assign              <- "="
 Pipe                <- "|"
 Comma               <- ","

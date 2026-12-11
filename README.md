@@ -21,7 +21,7 @@ sb 当前生成的序列化格式有几个核心特征:
 
 - 固定 schema, 通过代码生成完成 Go 与 TypeScript 的强类型编解码.
 - 数值类型使用固定宽度的小端编码.
-- `text`、`bin` 和 `[T]` 使用长度前缀, 不携带字段名.
+- `text`、`bin`、`list<T>` 和 `map<K, V>` 使用紧凑变长编码, 不携带字段名.
 - 结构体字段顺序就是 wire format, 当前没有 `field id`.
 
 如果把问题收敛成“为什么选 `sb`, 而不是其他常见序列化”, 核心取舍其实很直接:
@@ -70,7 +70,8 @@ go build -o sb
 | `bool` | 布尔值 | - |
 | `text` | UTF-8 字符串 | 变长类型, 具体 wire 编码见 `PROTOCOL.md` |
 | `bin` | 二进制数据 | 变长类型, 具体 wire 编码见 `PROTOCOL.md` |
-| `[T]` | 数组或切片 | 变长类型, 具体 wire 编码见 `PROTOCOL.md` |
+| `list<T>` | 数组或切片 | 递归变长类型, 具体 wire 编码见 `PROTOCOL.md` |
+| `map<K, V>` | 映射 | 递归变长类型, 具体 wire 编码见 `PROTOCOL.md` |
 
 说明:
 
@@ -84,7 +85,10 @@ go build -o sb
 - 换行只支持 `\n` 或 `\r\n`
 - 字符串只支持双引号 `"..."`
 - `nil` 只允许作为 API 返回类型
-- `[nil]` 非法
+- `list<nil>` 和 `map<K, nil>` 非法
+- `list<T>` 与 `map<K, V>` 可递归嵌套
+- map key 只允许 `bool`、整数、`text` 或已声明 enum
+- 泛型尖括号与逗号周围允许空格、tab 和换行
 
 ### 3.3 注释规则
 
@@ -178,7 +182,7 @@ set_flag(enabled bool) => nil
 - API 名称只支持 `a` 或 `a.b`
 - API 不支持尾部注释
 - `nil` 只允许作为 API 返回类型
-- `[nil]` 非法
+- `list<nil>` 和 `map<K, nil>` 非法
 
 ### 4.2 仍在语义阶段处理的规则
 
@@ -190,6 +194,7 @@ set_flag(enabled bool) => nil
 - 类型存在性: 自定义类型是否已声明
 - 枚举值冲突: 显式值重复, 显式值与隐式分配冲突
 - 跨定义依赖关系: 引用完整性; 结构体字段引用环 (自引用或互引用) 一律拒绝, 因为协议没有嵌套深度上限, 且会在 Go 侧产生包级初始化环、在 TS 侧产生运行期 TDZ
+- map key 类型限制与递归容器中的结构体引用环检查
 
 生成阶段还有两道兜底:
 
@@ -233,7 +238,6 @@ go run . -go ./out/go -ts ./out/ts -tag bson,json ./demo/all_rules.sb
 ## 7. 已知限制
 
 - 当前协议没有 `field id`, 字段顺序变更会直接改变 wire format
-- 当前不支持 `map` 类型
 - `enum` 不支持成员注释
 - `text` 仍按字节长度限制, 不是按字符数限制
 - `bin` 等变长字段的具体长度状态与上限以 `PROTOCOL.md` 和 runtime 实现为准, 默认 RPC 包体上限仍受运行时配置约束

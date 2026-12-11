@@ -1827,6 +1827,569 @@ func sizeSimListBody(v []*Sim) (int, error) {
 	)
 }
 
+type MapFixture struct {
+	Values   map[string]uint32             `bson:"values" json:"values"`
+	ByStatus map[SimOperator]string        `bson:"by_status" json:"by_status"`
+	Nested   map[string][]map[uint8]string `bson:"nested" json:"nested"`
+}
+
+func resetMapFixture(s *MapFixture) {
+	if s == nil {
+		return
+	}
+	*s = MapFixture{}
+}
+
+func defaultMapFixture() *MapFixture {
+	s := &MapFixture{}
+	resetMapFixture(s)
+	return s
+}
+
+var mapFixtureHeaderWidths = [...]uint8{2, 2, 2}
+
+var mapFixtureMeta = DefineStruct[MapFixture](
+	MapField[MapFixture, string, uint32]("Values", func(s *MapFixture) map[string]uint32 { return s.Values }, func(values map[string]uint32) error {
+		_, err := SizeMapBody(values, func(key string) ([]byte, error) {
+			var keyBuf bytes.Buffer
+			state, err := TextState(len(key))
+			if err != nil {
+				return nil, err
+			}
+			if err := SetU8(&keyBuf, state); err != nil {
+				return nil, err
+			}
+			if err := SetText(&keyBuf, state, key); err != nil {
+				return nil, err
+			}
+			return keyBuf.Bytes(), nil
+		}, func(value uint32) (int, error) { return 4, nil })
+		return err
+	}, func(left, right map[string]uint32) bool {
+		if len(left) != len(right) {
+			return false
+		}
+		for key, leftValue := range left {
+			rightValue, ok := right[key]
+			if !ok || !(leftValue == rightValue) {
+				return false
+			}
+		}
+		return true
+	}),
+	MapField[MapFixture, SimOperator, string]("ByStatus", func(s *MapFixture) map[SimOperator]string { return s.ByStatus }, func(values map[SimOperator]string) error {
+		_, err := SizeMapBody(values, func(key SimOperator) ([]byte, error) {
+			var keyBuf bytes.Buffer
+			if !isAssignableSimOperator(key) {
+				return nil, fmt.Errorf("非法枚举值: %d", key)
+			}
+			if err := SetU8(&keyBuf, uint8(normalizeSimOperator(key))); err != nil {
+				return nil, err
+			}
+			return keyBuf.Bytes(), nil
+		}, func(value string) (int, error) { return SizeText(value) })
+		return err
+	}, func(left, right map[SimOperator]string) bool {
+		if len(left) != len(right) {
+			return false
+		}
+		for key, leftValue := range left {
+			rightValue, ok := right[key]
+			if !ok || !(leftValue == rightValue) {
+				return false
+			}
+		}
+		return true
+	}),
+	MapField[MapFixture, string, []map[uint8]string]("Nested", func(s *MapFixture) map[string][]map[uint8]string { return s.Nested }, func(values map[string][]map[uint8]string) error {
+		_, err := SizeMapBody(values, func(key string) ([]byte, error) {
+			var keyBuf bytes.Buffer
+			state, err := TextState(len(key))
+			if err != nil {
+				return nil, err
+			}
+			if err := SetU8(&keyBuf, state); err != nil {
+				return nil, err
+			}
+			if err := SetText(&keyBuf, state, key); err != nil {
+				return nil, err
+			}
+			return keyBuf.Bytes(), nil
+		}, func(value []map[uint8]string) (int, error) {
+			state, err := ListCountState(len(value))
+			if err != nil {
+				return 0, err
+			}
+			if state == 0 {
+				return 1, nil
+			}
+			size, err := SizeValueList(value, func(item map[uint8]string) (int, error) {
+				state, err := ListCountState(len(item))
+				if err != nil {
+					return 0, err
+				}
+				if state == 0 {
+					return 1, nil
+				}
+				size, err := SizeMapBody(item, func(key uint8) ([]byte, error) {
+					var keyBuf bytes.Buffer
+					if err := SetU8(&keyBuf, key); err != nil {
+						return nil, err
+					}
+					return keyBuf.Bytes(), nil
+				}, func(value string) (int, error) { return SizeText(value) })
+				return 1 + size, err
+			})
+			return 2 + size, err
+		})
+		return err
+	}, func(left, right map[string][]map[uint8]string) bool {
+		if len(left) != len(right) {
+			return false
+		}
+		for key, leftValue := range left {
+			rightValue, ok := right[key]
+			if !ok || !(slices.EqualFunc(leftValue, rightValue, func(leftItem, rightItem map[uint8]string) bool {
+				return func() bool {
+					if len(leftItem) != len(rightItem) {
+						return false
+					}
+					for key, leftItem := range leftItem {
+						rightItem, ok := rightItem[key]
+						if !ok || !(leftItem == rightItem) {
+							return false
+						}
+					}
+					return true
+				}()
+			})) {
+				return false
+			}
+		}
+		return true
+	}),
+)
+
+func isZeroMapFixture(s *MapFixture) bool { return IsZeroStruct(mapFixtureMeta, s) }
+
+func validateMapFixture(s *MapFixture) error { return ValidateStruct(mapFixtureMeta, s) }
+
+func sizeMapFixtureValidated(s *MapFixture) (int, error) {
+	if s == nil {
+		return 0, fmt.Errorf("SizeMapFixture: nil value")
+	}
+	size := HeaderSize(6)
+	fieldSizeValues, err := SizeMapBody(s.Values, func(key string) ([]byte, error) {
+		var keyBuf bytes.Buffer
+		state, err := TextState(len(key))
+		if err != nil {
+			return nil, err
+		}
+		if err := SetU8(&keyBuf, state); err != nil {
+			return nil, err
+		}
+		if err := SetText(&keyBuf, state, key); err != nil {
+			return nil, err
+		}
+		return keyBuf.Bytes(), nil
+	}, func(value uint32) (int, error) { return 4, nil })
+	if err != nil {
+		return 0, fmt.Errorf("SizeMapFixture Values: %w", err)
+	}
+	size += fieldSizeValues
+	fieldSizeByStatus, err := SizeMapBody(s.ByStatus, func(key SimOperator) ([]byte, error) {
+		var keyBuf bytes.Buffer
+		if !isAssignableSimOperator(key) {
+			return nil, fmt.Errorf("非法枚举值: %d", key)
+		}
+		if err := SetU8(&keyBuf, uint8(normalizeSimOperator(key))); err != nil {
+			return nil, err
+		}
+		return keyBuf.Bytes(), nil
+	}, func(value string) (int, error) { return SizeText(value) })
+	if err != nil {
+		return 0, fmt.Errorf("SizeMapFixture ByStatus: %w", err)
+	}
+	size += fieldSizeByStatus
+	fieldSizeNested, err := SizeMapBody(s.Nested, func(key string) ([]byte, error) {
+		var keyBuf bytes.Buffer
+		state, err := TextState(len(key))
+		if err != nil {
+			return nil, err
+		}
+		if err := SetU8(&keyBuf, state); err != nil {
+			return nil, err
+		}
+		if err := SetText(&keyBuf, state, key); err != nil {
+			return nil, err
+		}
+		return keyBuf.Bytes(), nil
+	}, func(value []map[uint8]string) (int, error) {
+		state, err := ListCountState(len(value))
+		if err != nil {
+			return 0, err
+		}
+		if state == 0 {
+			return 1, nil
+		}
+		size, err := SizeValueList(value, func(item map[uint8]string) (int, error) {
+			state, err := ListCountState(len(item))
+			if err != nil {
+				return 0, err
+			}
+			if state == 0 {
+				return 1, nil
+			}
+			size, err := SizeMapBody(item, func(key uint8) ([]byte, error) {
+				var keyBuf bytes.Buffer
+				if err := SetU8(&keyBuf, key); err != nil {
+					return nil, err
+				}
+				return keyBuf.Bytes(), nil
+			}, func(value string) (int, error) { return SizeText(value) })
+			return 1 + size, err
+		})
+		return 2 + size, err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("SizeMapFixture Nested: %w", err)
+	}
+	size += fieldSizeNested
+	return size, nil
+}
+
+func SizeMapFixture(s *MapFixture) (int, error) {
+	if err := validateMapFixture(s); err != nil {
+		return 0, fmt.Errorf("ValidateMapFixture: %w", err)
+	}
+	return sizeMapFixtureValidated(s)
+}
+
+func GetMapFixture(buf *bytes.Buffer, s *MapFixture) error {
+	if s == nil {
+		return fmt.Errorf("GetMapFixture: nil value")
+	}
+	resetMapFixture(s)
+	const headerBits = 6
+	headerSize := HeaderSize(headerBits)
+	if buf.Len() < headerSize {
+		return fmt.Errorf("GetMapFixture header: %d - %d", buf.Len(), headerSize)
+	}
+	header := buf.Next(headerSize)
+	var headerStates [3]uint8
+	if err := ReadHeader(header, mapFixtureHeaderWidths[:], headerStates[:], "MapFixture header"); err != nil {
+		return err
+	}
+	valuesState := headerStates[0]
+	byStatusState := headerStates[1]
+	nestedState := headerStates[2]
+	var valueValues map[string]uint32
+	if valuesState > 1 {
+		return fmt.Errorf("GetMapFixture Values: invalid map state %d", valuesState)
+	}
+	if valuesState == 1 {
+		count, err := GetU8(buf)
+		if err != nil {
+			return fmt.Errorf("GetMapFixture Values: %w", err)
+		}
+		if count == 0 {
+			return fmt.Errorf("GetMapFixture Values: non-empty map has zero count")
+		}
+		valueValues, err = GetMapBody(buf, int(count), func(keyBuf *bytes.Buffer) (string, error) {
+			state, err := GetU8(keyBuf)
+			if err != nil {
+				return "", err
+			}
+			return GetText(keyBuf, state)
+		}, func(valueBuf *bytes.Buffer) (uint32, error) { return GetU32(valueBuf) })
+		if err != nil {
+			return fmt.Errorf("GetMapFixture Values: %w", err)
+		}
+	}
+	s.Values = valueValues
+	var valueByStatus map[SimOperator]string
+	if byStatusState > 1 {
+		return fmt.Errorf("GetMapFixture ByStatus: invalid map state %d", byStatusState)
+	}
+	if byStatusState == 1 {
+		count, err := GetU8(buf)
+		if err != nil {
+			return fmt.Errorf("GetMapFixture ByStatus: %w", err)
+		}
+		if count == 0 {
+			return fmt.Errorf("GetMapFixture ByStatus: non-empty map has zero count")
+		}
+		valueByStatus, err = GetMapBody(buf, int(count), func(keyBuf *bytes.Buffer) (SimOperator, error) {
+			value, err := GetU8(keyBuf)
+			if err != nil {
+				return 0, err
+			}
+			item := SimOperator(value)
+			if !isSimOperator(item) {
+				return 0, fmt.Errorf("非法枚举值: %d", item)
+			}
+			return item, nil
+		}, func(valueBuf *bytes.Buffer) (string, error) {
+			state, err := GetU8(valueBuf)
+			if err != nil {
+				return "", err
+			}
+			return GetText(valueBuf, state)
+		})
+		if err != nil {
+			return fmt.Errorf("GetMapFixture ByStatus: %w", err)
+		}
+	}
+	s.ByStatus = valueByStatus
+	var valueNested map[string][]map[uint8]string
+	if nestedState > 1 {
+		return fmt.Errorf("GetMapFixture Nested: invalid map state %d", nestedState)
+	}
+	if nestedState == 1 {
+		count, err := GetU8(buf)
+		if err != nil {
+			return fmt.Errorf("GetMapFixture Nested: %w", err)
+		}
+		if count == 0 {
+			return fmt.Errorf("GetMapFixture Nested: non-empty map has zero count")
+		}
+		valueNested, err = GetMapBody(buf, int(count), func(keyBuf *bytes.Buffer) (string, error) {
+			state, err := GetU8(keyBuf)
+			if err != nil {
+				return "", err
+			}
+			return GetText(keyBuf, state)
+		}, func(valueBuf *bytes.Buffer) ([]map[uint8]string, error) {
+			state, err := GetU8(valueBuf)
+			if err != nil {
+				return nil, err
+			}
+			if state == 0 {
+				return []map[uint8]string{}, nil
+			}
+			if state != 1 {
+				return nil, fmt.Errorf("invalid list state: %d", state)
+			}
+			count, err := GetU8(valueBuf)
+			if err != nil {
+				return nil, err
+			}
+			if count == 0 {
+				return nil, fmt.Errorf("non-empty list has zero count")
+			}
+			return GetValueList(valueBuf, int(count), func(itemBuf *bytes.Buffer) (map[uint8]string, error) {
+				state, err := GetU8(itemBuf)
+				if err != nil {
+					return nil, err
+				}
+				if state == 0 {
+					return nil, nil
+				}
+				if state != 1 {
+					return nil, fmt.Errorf("invalid map state: %d", state)
+				}
+				count, err := GetU8(itemBuf)
+				if err != nil {
+					return nil, err
+				}
+				if count == 0 {
+					return nil, fmt.Errorf("non-empty map has zero count")
+				}
+				return GetMapBody(itemBuf, int(count), func(keyBuf *bytes.Buffer) (uint8, error) { return GetU8(keyBuf) }, func(valueBuf *bytes.Buffer) (string, error) {
+					state, err := GetU8(valueBuf)
+					if err != nil {
+						return "", err
+					}
+					return GetText(valueBuf, state)
+				})
+			})
+		})
+		if err != nil {
+			return fmt.Errorf("GetMapFixture Nested: %w", err)
+		}
+	}
+	s.Nested = valueNested
+	return nil
+}
+
+func setMapFixtureValidated(buf *bytes.Buffer, s *MapFixture) error {
+	if s == nil {
+		return fmt.Errorf("SetMapFixture: nil value")
+	}
+	valuesState, err := ListCountState(len(s.Values))
+	if err != nil {
+		return err
+	}
+	byStatusState, err := ListCountState(len(s.ByStatus))
+	if err != nil {
+		return err
+	}
+	nestedState, err := ListCountState(len(s.Nested))
+	if err != nil {
+		return err
+	}
+	size, err := sizeMapFixtureValidated(s)
+	if err != nil {
+		return err
+	}
+	var headerData [1]byte
+	var headerStates [3]uint8
+	headerStates[0] = valuesState
+	headerStates[1] = byStatusState
+	headerStates[2] = nestedState
+	buf.Grow(size)
+	if err := WriteHeader(headerData[:], mapFixtureHeaderWidths[:], headerStates[:]); err != nil {
+		return fmt.Errorf("SetMapFixture write header: %w", err)
+	}
+	if _, err := buf.Write(headerData[:]); err != nil {
+		return fmt.Errorf("SetMapFixture write header: %w", err)
+	}
+	if err := SetMapBody(buf, s.Values, func(key string) ([]byte, error) {
+		var keyBuf bytes.Buffer
+		state, err := TextState(len(key))
+		if err != nil {
+			return nil, err
+		}
+		if err := SetU8(&keyBuf, state); err != nil {
+			return nil, err
+		}
+		if err := SetText(&keyBuf, state, key); err != nil {
+			return nil, err
+		}
+		return keyBuf.Bytes(), nil
+	}, func(valueBuf *bytes.Buffer, value uint32) error { return SetU32(valueBuf, value) }); err != nil {
+		return fmt.Errorf("SetMapFixture Values: %w", err)
+	}
+	if err := SetMapBody(buf, s.ByStatus, func(key SimOperator) ([]byte, error) {
+		var keyBuf bytes.Buffer
+		if !isAssignableSimOperator(key) {
+			return nil, fmt.Errorf("非法枚举值: %d", key)
+		}
+		if err := SetU8(&keyBuf, uint8(normalizeSimOperator(key))); err != nil {
+			return nil, err
+		}
+		return keyBuf.Bytes(), nil
+	}, func(valueBuf *bytes.Buffer, value string) error {
+		state, err := TextState(len(value))
+		if err != nil {
+			return err
+		}
+		if err := SetU8(valueBuf, state); err != nil {
+			return err
+		}
+		return SetText(valueBuf, state, value)
+	}); err != nil {
+		return fmt.Errorf("SetMapFixture ByStatus: %w", err)
+	}
+	if err := SetMapBody(buf, s.Nested, func(key string) ([]byte, error) {
+		var keyBuf bytes.Buffer
+		state, err := TextState(len(key))
+		if err != nil {
+			return nil, err
+		}
+		if err := SetU8(&keyBuf, state); err != nil {
+			return nil, err
+		}
+		if err := SetText(&keyBuf, state, key); err != nil {
+			return nil, err
+		}
+		return keyBuf.Bytes(), nil
+	}, func(valueBuf *bytes.Buffer, value []map[uint8]string) error {
+		state, err := ListCountState(len(value))
+		if err != nil {
+			return err
+		}
+		if err := SetU8(valueBuf, state); err != nil {
+			return err
+		}
+		if state == 0 {
+			return nil
+		}
+		if err := SetU8(valueBuf, uint8(len(value))); err != nil {
+			return err
+		}
+		return SetValueList(valueBuf, value, func(itemBuf *bytes.Buffer, item map[uint8]string) error {
+			state, err := ListCountState(len(item))
+			if err != nil {
+				return err
+			}
+			if err := SetU8(itemBuf, state); err != nil {
+				return err
+			}
+			if state == 1 {
+				return SetMapBody(itemBuf, item, func(key uint8) ([]byte, error) {
+					var keyBuf bytes.Buffer
+					if err := SetU8(&keyBuf, key); err != nil {
+						return nil, err
+					}
+					return keyBuf.Bytes(), nil
+				}, func(valueBuf *bytes.Buffer, value string) error {
+					state, err := TextState(len(value))
+					if err != nil {
+						return err
+					}
+					if err := SetU8(valueBuf, state); err != nil {
+						return err
+					}
+					return SetText(valueBuf, state, value)
+				})
+			}
+			return nil
+		})
+	}); err != nil {
+		return fmt.Errorf("SetMapFixture Nested: %w", err)
+	}
+	return nil
+}
+
+func SetMapFixture(buf *bytes.Buffer, s *MapFixture) error {
+	if s == nil {
+		return fmt.Errorf("SetMapFixture: nil value")
+	}
+	if err := validateMapFixture(s); err != nil {
+		return fmt.Errorf("ValidateMapFixture: %w", err)
+	}
+	return setMapFixtureValidated(buf, s)
+}
+
+func ReadMapFixture(buf *bytes.Buffer) (*MapFixture, error) {
+	s := defaultMapFixture()
+	return s, GetMapFixture(buf, s)
+}
+
+func EqMapFixture(a, b *MapFixture) bool { return EqStruct(mapFixtureMeta, a, b) }
+
+func getMapFixtureListBody(buf *bytes.Buffer, state uint8) ([]*MapFixture, error) {
+	return getMapFixtureListBodyReuse(buf, state, nil)
+}
+
+func getMapFixtureListBodyReuse(buf *bytes.Buffer, state uint8, dst []*MapFixture) ([]*MapFixture, error) {
+	return GetDefaultPtrListInto(buf, state, dst, defaultMapFixture, GetMapFixture)
+}
+
+func setMapFixtureListBody(buf *bytes.Buffer, state uint8, v []*MapFixture) error {
+	return SetDefaultPtrList(
+		buf,
+		state,
+		v,
+		"MapFixture",
+		validateMapFixture,
+		isZeroMapFixture,
+		SizeMapFixture,
+		setMapFixtureValidated,
+	)
+}
+
+func sizeMapFixtureListBody(v []*MapFixture) (int, error) {
+	return SizeDefaultPtrList(
+		v,
+		"MapFixture",
+		validateMapFixture,
+		isZeroMapFixture,
+		SizeMapFixture,
+	)
+}
+
 type SimInfo struct {
 	Id      uint32 `bson:"id" json:"id"`
 	Title   string `bson:"title" json:"title"`

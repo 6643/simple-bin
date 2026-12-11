@@ -339,6 +339,15 @@ func SliceField[T any, V any](label string, get func(*T) []V, validate func([]V)
 	}
 }
 
+func MapField[T any, K comparable, V any](label string, get func(*T) map[K]V, validate func(map[K]V) error, equal func(map[K]V, map[K]V) bool) StructField[T] {
+	return StructField[T]{
+		Label:    label,
+		IsZero:   func(value *T) bool { return len(get(value)) == 0 },
+		Validate: func(value *T) error { return validate(get(value)) },
+		Equal:    func(left, right *T) bool { return equal(get(left), get(right)) },
+	}
+}
+
 func PtrField[T any, V any](label string, get func(*T) *V, validate func(*V) error, isZero func(*V) bool, equal func(*V, *V) bool) StructField[T] {
 	return StructField[T]{
 		Label:    label,
@@ -1335,4 +1344,129 @@ func SizeTextList(values []string) (int, error) {
 		size += itemSize
 	}
 	return size, nil
+}
+func SizeMapBody[K comparable, V any](values map[K]V, encodeKey func(K) ([]byte, error), sizeValue func(V) (int, error)) (int, error) {
+	if len(values) > 255 {
+		return 0, fmt.Errorf("map count exceeds u8 max: %d", len(values))
+	}
+	if len(values) == 0 {
+		return 0, nil
+	}
+	size := 1
+	seen := make(map[string]struct{}, len(values))
+	for key, value := range values {
+		keyBytes, err := encodeKey(key)
+		if err != nil {
+			return 0, fmt.Errorf("map key: %w", err)
+		}
+		canonical := string(keyBytes)
+		if _, ok := seen[canonical]; ok {
+			return 0, fmt.Errorf("distinct map keys have identical encoded bytes")
+		}
+		seen[canonical] = struct{}{}
+		valueSize, err := sizeValue(value)
+		if err != nil {
+			return 0, fmt.Errorf("map value: %w", err)
+		}
+		size += len(keyBytes) + valueSize
+	}
+	return size, nil
+}
+
+func SetMapBody[K comparable, V any](buf *bytes.Buffer, values map[K]V, encodeKey func(K) ([]byte, error), setValue func(*bytes.Buffer, V) error) error {
+	if len(values) > 255 {
+		return fmt.Errorf("map count exceeds u8 max: %d", len(values))
+	}
+	if len(values) == 0 {
+		return nil
+	}
+	type entry struct {
+		key     K
+		encoded []byte
+	}
+	entries := make([]entry, 0, len(values))
+	seen := make(map[string]struct{}, len(values))
+	for key := range values {
+		encoded, err := encodeKey(key)
+		if err != nil {
+			return fmt.Errorf("map key: %w", err)
+		}
+		canonical := string(encoded)
+		if _, ok := seen[canonical]; ok {
+			return fmt.Errorf("distinct map keys have identical encoded bytes")
+		}
+		seen[canonical] = struct{}{}
+		entries = append(entries, entry{key: key, encoded: encoded})
+	}
+	slices.SortFunc(entries, func(left, right entry) int { return bytes.Compare(left.encoded, right.encoded) })
+	if err := SetU8(buf, uint8(len(entries))); err != nil {
+		return err
+	}
+	for _, item := range entries {
+		if _, err := buf.Write(item.encoded); err != nil {
+			return err
+		}
+		if err := setValue(buf, values[item.key]); err != nil {
+			return fmt.Errorf("map value: %w", err)
+		}
+	}
+	return nil
+}
+
+func GetMapBody[K comparable, V any](buf *bytes.Buffer, count int, getKey func(*bytes.Buffer) (K, error), getValue func(*bytes.Buffer) (V, error)) (map[K]V, error) {
+	if count < 0 || count > 255 {
+		return nil, fmt.Errorf("map count is outside u8 range: %d", count)
+	}
+	values := make(map[K]V, count)
+	for i := 0; i < count; i++ {
+		key, err := getKey(buf)
+		if err != nil {
+			return nil, fmt.Errorf("map key[%d]: %w", i, err)
+		}
+		if _, exists := values[key]; exists {
+			return nil, fmt.Errorf("duplicate decoded map key at entry %d", i)
+		}
+		value, err := getValue(buf)
+		if err != nil {
+			return nil, fmt.Errorf("map value[%d]: %w", i, err)
+		}
+		values[key] = value
+	}
+	return values, nil
+}
+
+func SizeValueList[T any](values []T, sizeItem func(T) (int, error)) (int, error) {
+	size := 0
+	for i, value := range values {
+		itemSize, err := sizeItem(value)
+		if err != nil {
+			return 0, fmt.Errorf("value list[%d]: %w", i, err)
+		}
+		size += itemSize
+	}
+	return size, nil
+}
+
+func SetValueList[T any](buf *bytes.Buffer, values []T, setItem func(*bytes.Buffer, T) error) error {
+	for i, value := range values {
+		if err := setItem(buf, value); err != nil {
+			return fmt.Errorf("value list[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
+func GetValueList[T any](buf *bytes.Buffer, count int, getItem func(*bytes.Buffer) (T, error)) ([]T, error) {
+	if count < 0 {
+		return nil, fmt.Errorf("value list count is negative: %d", count)
+	}
+	values := make([]T, count)
+	for i := range values {
+		value, err := getItem(buf)
+		if err != nil {
+			return nil, fmt.Errorf("value list[%d]: %w", i, err)
+		}
+		values[i] = value
+	}
+	return values, nil
 }

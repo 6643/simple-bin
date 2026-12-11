@@ -50,6 +50,53 @@ const roundTripStruct = <T>(
     return toHex(out.bytes);
 };
 
+const roundTripMapTextU32 = (name: string, bytes: Uint8Array): string => {
+    const buf = new _.Buffer(bytes);
+    const [state, stateErr] = _.getU8(buf);
+    mustNullErr(stateErr, `${name} decode state`);
+    const [count, countErr] = _.getMapCount(buf, state);
+    mustErr(countErr, `${name} decode count`);
+    const [value, valueErr] = count === 0
+        ? [new Map<string, number>(), undefined]
+        : _.getMapBody(
+            buf,
+            count,
+            (keyBuf) => {
+                const [keyState, err] = _.getU8(keyBuf);
+                if (err !== null) return ["", _.errU(err)];
+                const [key, keyErr] = _.getText(keyBuf, keyState);
+                return [key, _.errU(keyErr)];
+            },
+            (valueBuf) => {
+                const [item, err] = _.getU32(valueBuf);
+                return [item, _.errU(err)];
+            },
+        );
+    mustErr(valueErr, `${name} decode map`);
+    ensureConsumed(buf, `${name} decode`);
+
+    const out = new _.Buffer();
+    const outState = value.size === 0 ? 0 : 1;
+    mustNullErr(_.setU8(out, outState), `${name} encode state`);
+    if (outState !== 0) {
+        const err = _.setMapBody(
+            out,
+            value,
+            (key) => {
+                const keyBuf = new _.Buffer();
+                const [keyState, keyStateErr] = _.textState(key);
+                mustNullErr(keyStateErr, `${name} encode key state`);
+                mustNullErr(_.setU8(keyBuf, keyState), `${name} encode key state`);
+                mustNullErr(_.setText(keyBuf, keyState, key), `${name} encode key`);
+                return [keyBuf.bytes, undefined];
+            },
+            (valueBuf, item) => _.errU(_.setU32(valueBuf, item)),
+        );
+        mustErr(err, `${name} encode map`);
+    }
+    return toHex(out.bytes);
+};
+
 const roundTripEmpty = (name: string, bytes: Uint8Array): string => {
     const buf = new _.Buffer(bytes);
     ensureConsumed(buf, `${name} decode`);
@@ -110,6 +157,10 @@ const roundTripBinResp = (name: string, bytes: Uint8Array): string => {
 const roundTripCase = (entry: InputCase): string => {
     const bytes = fromHex(entry.hex);
     switch (entry.kind) {
+    case "struct.mapFixture":
+        return roundTripStruct(entry.name, bytes, _.readMapFixture, _.setMapFixture);
+    case "api.map.echo.map":
+        return roundTripMapTextU32(entry.name, bytes);
     case "struct.recharge":
         return roundTripStruct(entry.name, bytes, _.readRecharge, _.setRecharge);
     case "struct.rechargeA":

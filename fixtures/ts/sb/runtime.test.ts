@@ -1,5 +1,10 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { getMapFixture, newMapFixture, setMapFixture } from "./struct_map_fixture.ts";
+import { OrderStatus, SimOperator } from "./enum.ts";
+import { getRecharge, newRecharge, setRecharge } from "./struct_recharge.ts";
+import { newSim, setSim } from "./struct_sim.ts";
+import { newSimInfo } from "./struct_sim_info.ts";
 
 import {
     Buffer,
@@ -188,6 +193,81 @@ describe("runtime list and block guards", () => {
 		assert.equal(err, null);
 		assert.deepEqual(bits, [true, true, false, false, true]);
 	});
+});
+
+describe("generated map codecs", () => {
+    test("map output is canonical across insertion orders and nested values roundtrip", () => {
+        const first = newMapFixture();
+        first.values = new Map([["z", 9], ["a", 1], ["中", 3]]);
+        first.byStatus = new Map([[SimOperator.Yd, "mobile"], [SimOperator.Zz, "telecom"]]);
+        first.nested = new Map([["items", [new Map([[2, "two"], [1, "one"]]), new Map()]]]);
+        const second = newMapFixture();
+        second.values = new Map([["中", 3], ["a", 1], ["z", 9]]);
+        second.byStatus = new Map([[SimOperator.Zz, "telecom"], [SimOperator.Yd, "mobile"]]);
+        second.nested = new Map([["items", [new Map([[1, "one"], [2, "two"]]), new Map()]]]);
+        const firstBuf = new Buffer();
+        const secondBuf = new Buffer();
+        assert.equal(setMapFixture(firstBuf, first), undefined);
+        assert.equal(setMapFixture(secondBuf, second), undefined);
+        assert.deepEqual(firstBuf.bytes, secondBuf.bytes);
+
+        const [decoded, decodeErr] = getMapFixture(new Buffer(firstBuf.bytes));
+        assert.equal(decodeErr, undefined);
+        assert.deepEqual([...decoded.values].sort(([left], [right]) => left.localeCompare(right)), [...first.values].sort(([left], [right]) => left.localeCompare(right)));
+        assert.deepEqual([...decoded.byStatus].sort(([left], [right]) => left - right), [...first.byStatus].sort(([left], [right]) => left - right));
+        assert.deepEqual(decoded.nested.get("items")?.map((map) => [...map].sort(([left], [right]) => left - right)), first.nested.get("items")?.map((map) => [...map].sort(([left], [right]) => left - right)));
+    });
+
+    test("empty maps, duplicate wire keys, enum normalization collision, and count bounds", () => {
+        const empty = new Buffer();
+        assert.equal(setMapFixture(empty, newMapFixture()), undefined);
+        assert.deepEqual(empty.bytes, new Uint8Array([0]));
+
+        const duplicate = new Buffer(new Uint8Array([0x40, 2, 1, 1, 0x61, 1, 0, 0, 0, 1, 1, 0x61, 2, 0, 0, 0]));
+        const [, duplicateErr] = getMapFixture(duplicate);
+        assert.match(duplicateErr?.message ?? "", /duplicate/i);
+
+        const collision = new Buffer();
+        const collisionValue = newMapFixture();
+        collisionValue.byStatus = new Map([[0 as SimOperator, "normalized"], [SimOperator.Zz, "canonical"]]);
+        const collisionErr = setMapFixture(collision, collisionValue);
+        assert.match(collisionErr?.message ?? "", /duplicate|collision/i);
+
+        const values255 = new Map<string, number>(Array.from({ length: 255 }, (_, i) => [`k${String(i).padStart(3, "0")}`, i]));
+        const boundaryValue = newMapFixture();
+        boundaryValue.values = values255;
+        const boundaryErr = setMapFixture(new Buffer(), boundaryValue);
+        assert.equal(boundaryErr, undefined);
+        values255.set("overflow", 256);
+        const overflowValue = newMapFixture();
+        overflowValue.values = values255;
+        const overflowErr = setMapFixture(new Buffer(), overflowValue);
+        assert.match(overflowErr?.message ?? "", /255|count/i);
+    });
+
+    test("existing scalar and enum list wire bytes remain stable", () => {
+        const value = newRecharge();
+        value.type = [OrderStatus.Pending, OrderStatus.Settled];
+        value.phone = ["", "x"];
+        const buf = new Buffer();
+        assert.equal(setRecharge(buf, value), undefined);
+        assert.deepEqual(buf.bytes, new Uint8Array([0x28, 0x02, 0x40, 0x06, 0x02, 0x10, 0x01, 0x78]));
+        const [decoded, decodeErr] = getRecharge(new Buffer(buf.bytes));
+        assert.equal(decodeErr, undefined);
+        assert.deepEqual(decoded.type, value.type);
+        assert.deepEqual(decoded.phone, value.phone);
+
+        const sim = newSim();
+        sim.banCity = [1, 2, 0, 3];
+        const firstInfo = newSimInfo();
+        const secondInfo = newSimInfo();
+        secondInfo.id = 7;
+        secondInfo.title = "x";
+        sim.info = [firstInfo, secondInfo];
+        const simBuf = new Buffer();
+        assert.equal(setSim(simBuf, sim), undefined);
+        assert.deepEqual(simBuf.bytes, new Uint8Array([0x00, 0x00, 0x00, 0x02, 0x80, 0x04, 0xd0, 0x01, 0, 0, 0, 0x02, 0, 0, 0, 0x03, 0, 0, 0, 0x02, 0x40, 0xa0, 0, 0x07, 0, 0, 0, 0x01, 0x78]));
+    });
 });
 
 describe("runtime numeric setters", () => {

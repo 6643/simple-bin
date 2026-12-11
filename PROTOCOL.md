@@ -6,12 +6,12 @@
 
 ## 1. 范围
 
-本草案只讨论结构体与基础类型的二进制编码规则, 不讨论:
+本规范描述当前结构体、基础类型、递归 `list<T>` 与 `map<K, V>` 的二进制编码规则. 不讨论:
 
 - 向后兼容
 - pointer / offset / 随机访问
 - 部分读取
-- 新增类型系统能力
+- `list<T>` / `map<K, V>` 之外的新类型系统能力
 
 约束前提:
 
@@ -23,7 +23,7 @@
 ## 2. 目标
 
 - 对零值字段做到“尽量不传”
-- 对 `text` / `bin` / `list` 的短长度做更紧凑编码
+- 对 `text` / `bin` / `list<T>` / `map<K, V>` 做紧凑编码
 - 保留 `sb` 当前“顺序读写、实现简单、生成代码直接”的特点
 
 ## 3. 非目标
@@ -43,7 +43,8 @@
 - `enum`: schema 中第一个枚举项
 - `text`: `""`
 - `bin`: 空字节串
-- `[T]`: 空列表
+- `list<T>`: 空列表
+- `map<K, V>`: 空映射
 - `struct`: 所有字段都为默认值
 
 说明:
@@ -51,7 +52,7 @@
 - `f32/f64` 接受 `-0.0` 在编码时被视为零值并被规范化为 `0.0`
 - Go 中 `nil slice` 与空 slice 在 wire 上等价
 - `enum` 默认值按 schema 第一项判断; 如果第一项的数值不是 `0`, 则用户态传入的 `0` 在默认值判断、相等性判断和 list bitmap 判定时都要先归一化到该默认枚举值, 但 wire 上仍然只表现为“默认值 => tag/bitmap 为 0, 不写 body”
-- `struct` 的 wire 只区分“零值 struct”与“非零 struct”; 对 struct 字段和 `[struct]` 元素, Go 的 `nil` 指针与全默认字段 struct, 以及 TypeScript 的 `null` / `undefined` 与全默认对象, 在 wire 上都等价于零值 struct, 差异只存在于各语言的用户态表示
+- `struct` 的 wire 只区分“零值 struct”与“非零 struct”; 对 struct 字段和 `list<struct>` 元素, Go 的 `nil` 指针与全默认字段 struct, 以及 TypeScript 的 `null` / `undefined` 与全默认对象, 在 wire 上都等价于零值 struct, 差异只存在于各语言的用户态表示
 
 ## 5. 总体布局
 
@@ -154,7 +155,24 @@ body 形式:
 
 - `01`: `u8(count) + elements`
 
-### 6.6 `struct`
+### 6.6 `map<K, V>`
+
+map 字段使用 `2 bit` 状态, 与 `list<T>` 相同:
+
+- `00 = 空 map, 不传 body`
+- `01 = count 使用 u8`
+- `10 = 非法`
+- `11 = 非法`
+
+body 布局为 `u8(count) + entries`. 每项按 `key` 后接 `value` 编码. count 范围为 `1-255`, 超过 255 项时编码失败. Go nil map 与空 map 的 wire 表示相同, TypeScript map 字段默认值为空 `Map`.
+
+map key 仅允许 `bool`、有符号或无符号整数、`text` 与声明的 enum. 值可为任意可序列化基础类型、enum、struct、`list<T>` 或 `map<K, V>`, 也可继续递归嵌套. `nil` 不是值类型. 容器不能隐藏 struct 引用环.
+
+输出前按 key 的规范化编码字节做升序字典序排列. enum key 先执行与普通 enum 相同的归一化和可赋值性检查. 若不同内存 key 归一化后产生相同 key 字节, 编码失败. 解码器拒绝重复 wire key, 但允许输入项未排序.
+
+key 使用直接 typed-value 编码: bool 为一个字节, 整数为定宽小端, enum 为一个字节, text 使用现有紧凑 text 状态与 payload. 值使用现有直接 typed-value 编码, 并递归扩展 list/map.
+
+### 6.7 `struct`
 
 嵌套 `struct` 使用 `1 bit`:
 
@@ -165,6 +183,10 @@ body 形式:
 
 - 这里的“零值 struct”按语义判断, 不是按用户态表示判断
 - 因此 `nil` / `null` / `undefined` 与“所有字段都为默认值”的 struct 在 wire 上必须编码成同一个 `0` 状态
+
+### 6.8 递归类型与既有 list 编码
+
+`.sb` 类型表达式采用 `Type := NamedType | list<Type> | map<MapKeyType, Type>`. `list<T>` 与 `map<K, V>` 可递归嵌套. 既有非嵌套 list 元素类型继续使用原优化布局, 保持已有 list wire bytes 不变. 当 list 元素本身是 list 或 map 时, 每个元素使用递归 typed-value 编码.
 
 ## 7. Header 打包规则
 
@@ -220,18 +242,18 @@ body 严格按 schema 字段顺序写入, 每个字段独立判断:
 
 ### 8.3 `list` 元素编码
 
-外层 list 的 tag 只决定 count 的宽度.
+外层 `list<T>` 的 tag 只决定 count 的宽度.
 
 元素按元素类型继续编码:
 
-- `[bool]`: count 后跟 bit-packed bool 数据
-- `[i8/u8/i16/u16/i32/u32/i64/u64/f32/f64/enum/struct]`: count 后跟“value bitmap + non-default bodies”
-- `[text]`: count 后跟“元素状态头 + 元素数据尾部”
-- `[bin]`: count 后跟“元素状态头 + 元素数据尾部”
+- `list<bool>`: count 后跟 bit-packed bool 数据
+- `list<i8/u8/i16/u16/i32/u32/i64/u64/f32/f64/enum/struct>`: count 后跟“value bitmap + non-default bodies”
+- `list<text>`: count 后跟“元素状态头 + 元素数据尾部”
+- `list<bin>`: count 后跟“元素状态头 + 元素数据尾部”
 
-#### 8.3.1 `[bool]`
+#### 8.3.1 `list<bool>`
 
-`[bool]` 继续作为特殊类型处理:
+`list<bool>` 继续作为特殊类型处理:
 
 ```text
 count + bitset
@@ -245,18 +267,18 @@ count + bitset
 说明:
 
 - 这已经等价于“零值省略”的最优形式
-- `[bool]` 不再引入额外的 presence bitmap 和 body
+- `list<bool>` 不再引入额外的 presence bitmap 和 body
 
 #### 8.3.2 `1-bit default-state` list
 
 对以下 list:
 
-- `[i8/u8]`
-- `[i16/u16]`
-- `[i32/u32/f32]`
-- `[i64/u64/f64]`
-- `[enum]`
-- `[struct]`
+- `list<i8/u8>`
+- `list<i16/u16>`
+- `list<i32/u32/f32>`
+- `list<i64/u64/f64>`
+- `list<enum>`
+- `list<struct>`
 
 编码布局为:
 
@@ -280,15 +302,15 @@ count + value bitmap + non-default bodies
 
 说明:
 
-- `[bool]` 仍然单独走 bitset, 不包含在这里
+- `list<bool>` 仍然单独走 bitset, 不包含在这里
 - 这条规则统一了绝大部分 `1-bit default-state` list 的解码路径
 - 对 `i8/u8/enum` 这类 `1 byte` 元素, 当默认值比例不高时, 包体可能比 dense 更大, 这是这版设计接受的取舍
-- 对 `[struct]`, 当 bitmap 中某一位为 `1` 时, 对应元素在 `non-default bodies` 中递归按 struct 规则编码
+- 对 `list<struct>`, 当 bitmap 中某一位为 `1` 时, 对应元素在 `non-default bodies` 中递归按 struct 规则编码
 
 示例:
 
 ```text
-[u32] = [1, 2, 0, 0, 3]
+list<u32> = [1, 2, 0, 0, 3]
 ```
 
 若 `count` 使用 `u8`, 则:
@@ -306,7 +328,7 @@ count + value bitmap + non-default bodies
 再看 `1 byte` 元素的例子:
 
 ```text
-[i8] = [1, 2, 0, 0, 3]
+list<i8> = [1, 2, 0, 0, 3]
 ```
 
 若 `count` 使用 `u8`, 则:
@@ -326,10 +348,10 @@ count + value bitmap + non-default bodies
 - 这比 dense 编码 `05 01 02 00 00 03` 更小 `1 byte`
 - 但如果默认值很少, 同样可能比 dense 更大
 
-再看 `[struct]` 的语义:
+再看 `list<struct>` 的语义:
 
 ```text
-[Game] = [zeroGame, gameA, zeroGame, gameB]
+list<Game> = [zeroGame, gameA, zeroGame, gameB]
 ```
 
 若 `count` 使用 `u8`, 则:
@@ -346,7 +368,7 @@ count + value bitmap + non-default bodies
 
 其中 `zeroGame` 表示“所有字段都为默认值”的 `Game`.
 
-其中 `[text]` / `[bin]` 的列表内布局为:
+其中 `list<text>` / `list<bin>` 的列表内布局为:
 
 ```text
 count + item header block + item tail
@@ -355,14 +377,14 @@ count + item header block + item tail
 - `item header block`: 每个元素占 `2 bit`
 - `item tail`: 按元素顺序写入所有非空元素的数据
 
-`[text]` 的元素状态:
+`list<text>` 的元素状态:
 
 - `00 = 空串`
 - `01 = 长度使用 u8`
 - `10 = 长度使用 u16`
 - `11 = 非法`
 
-`[bin]` 的元素状态:
+`list<bin>` 的元素状态:
 
 - `00 = 空`
 - `01 = 长度使用 u8`
@@ -408,14 +430,14 @@ count + item header block + item tail
 - `1..255` 必须写 `01`
 - `>255` 非法
 
-### 9.5 `[bool]`
+### 9.5 `list<bool>`
 
-- `[bool]` 必须编码为 `count + bitset`
+- `list<bool>` 必须编码为 `count + bitset`
 - 不允许再叠加 presence bitmap 或额外 body
 
 ### 9.6 `1-bit default-state` list
 
-- `[i8/u8/i16/u16/i32/u32/i64/u64/f32/f64/enum/struct]` 必须编码为 `count + value bitmap + non-default bodies`
+- `list<i8/u8/i16/u16/i32/u32/i64/u64/f32/f64/enum/struct>` 必须编码为 `count + value bitmap + non-default bodies`
 - bitmap 中 bit=`0` 表示默认值元素, 不写 body
 - bitmap 中 bit=`1` 表示非默认值元素, 按 schema 顺序写入 body
 - 默认值元素不得写入 body
@@ -424,14 +446,14 @@ count + item header block + item tail
 - 如果 schema 第一项的数值不是 `0`, 则用户态 `0` 必须先归一化为该默认枚举值后再参与默认值判定与 bitmap 判定
 - `struct` 的默认值按“所有字段都为默认值”判断
 - `struct` 的非默认值元素 body 必须递归使用 struct 编码规则
-- `[struct]` 中的 `nil` / `null` / `undefined` 元素与“所有字段都为默认值”的元素在 wire 上等价, 都必须落到 bitmap=`0`
+- `list<struct>` 中的 `nil` / `null` / `undefined` 元素与“所有字段都为默认值”的元素在 wire 上等价, 都必须落到 bitmap=`0`
 
-### 9.7 `[text]` / `[bin]` 列表元素
+### 9.7 `list<text>` / `list<bin>` 列表元素
 
-- `[text]` 列表中的空字符串元素必须写 `00`
-- `[text]` 列表中的非空元素必须按 `u8/u16` 最短长度编码
-- `[bin]` 列表中的空元素必须写 `00`
-- `[bin]` 列表中的非空元素必须按 `u8/u16/u24` 最短长度编码
+- `list<text>` 列表中的空字符串元素必须写 `00`
+- `list<text>` 列表中的非空元素必须按 `u8/u16` 最短长度编码
+- `list<bin>` 列表中的空元素必须写 `00`
+- `list<bin>` 列表中的非空元素必须按 `u8/u16/u24` 最短长度编码
 
 解码器可以对非规范编码直接报错.
 
@@ -551,7 +573,7 @@ Demo{
     title text
     desc text
     blob bin
-    items [u32]
+    items list<u32>
 }
 ```
 
@@ -593,13 +615,13 @@ header 位流:
 
 这就是“允许 2-bit tag 跨字节”的具体效果.
 
-### 10.5 `[text]` / `[bin]` 列表的 `item header block` 示例
+### 10.5 `list<text>` / `list<bin>` 列表的 `item header block` 示例
 
-对于 `[text]` / `[bin]` 列表, `item header block` 虽然也是 bitstream, 但因为它从 `count` 之后的字节边界开始, 且每个元素状态固定占 `2 bit`, 所以**单个元素状态不会跨字节**.
+对于 `list<text>` / `list<bin>` 列表, `item header block` 虽然也是 bitstream, 但因为它从 `count` 之后的字节边界开始, 且每个元素状态固定占 `2 bit`, 所以**单个元素状态不会跨字节**.
 
 假设:
 
-- 有一个 `[text]` 列表, `count = 5`
+- 有一个 `list<text>` 列表, `count = 5`
 - 5 个元素状态依次为: `01 | 00 | 10 | 01 | 00`
 
 那么前 `4` 个元素正好占满第 `1` 个字节:
@@ -703,10 +725,10 @@ header 位流:
 - `Game{id:7, name:""} -> 80 07 00 00 00`
 - `Game{id:7, name:"lol"} -> A0 07 00 00 00 03 6C 6F 6C`
 - `Demo` 的跨字节 header 示例
-- `[text]` / `[bin]` 的 `item header block = 49 00` 示例
-- `[u32] = [1, 2, 0, 0, 3]` 位图示例
-- `[i8] = [1, 2, 0, 0, 3]` 位图示例
-- `[struct]` list 的 bitmap 语义示例
+- `list<text>` / `list<bin>` 的 `item header block = 49 00` 示例
+- `list<u32> = [1, 2, 0, 0, 3]` 位图示例
+- `list<i8> = [1, 2, 0, 0, 3]` 位图示例
+- `list<struct>` list 的 bitmap 语义示例
 
 还需要补边界测试:
 

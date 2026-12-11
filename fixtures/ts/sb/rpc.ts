@@ -40,6 +40,8 @@ export interface RpcClient {
     userGetAbc: () => Promise<[OrderStatus, RpcStatus]>;
     userGetAbcd: (page: number, size: number) => Promise<[OrderStatus, RpcStatus]>;
     userSetSimInfo: (info: SimInfo) => Promise<RpcStatus>;
+    mapEcho: (values: Map<string, number>) => Promise<[Map<string, number>, RpcStatus]>;
+    mapGetNested: () => Promise<[Map<string, Map<number, string>[]>, RpcStatus]>;
     getCount: (page: number) => Promise<[number, RpcStatus]>;
     getBin: (page: number) => Promise<[Uint8Array, RpcStatus]>;
 }
@@ -206,6 +208,52 @@ _rpcClientProto.userSetSimInfo = async function(this: _RpcClientState, info: Sim
     if (status !== RpcErrCode.Ok || bytes === null) return status;
     if (bytes.byteLength !== 0) return RpcErrCode.RespErr;
     return RpcErrCode.Ok;
+};
+
+// map input and output exercise recursive RPC values
+_rpcClientProto.mapEcho = async function(this: _RpcClientState, values: Map<string, number>): Promise<[Map<string, number>, RpcStatus]> {
+    const buf = new rt.Buffer();
+        {
+            const [state, stateErr] = rt.listCountState(values.size);
+            if (stateErr !== null) return [new Map(), RpcErrCode.ReqErr];
+            const err0 = rt.setU8(buf, state);
+            if (err0 !== null) return [new Map(), RpcErrCode.ReqErr];
+            if (state !== rt.StateZero) { const err1 = rt.setMapBody(buf, values, (value) => { const buf = new rt.Buffer(); const err = (() => { const [state, err] = rt.textState(value); if (err !== null) return rt.errU(err); const err0 = rt.setU8(buf, state); return err0 === null ? rt.errU(rt.setText(buf, state, value)) : rt.errU(err0) })(); return [buf.bytes, err] }, (buf, value) => rt.errU(rt.setU32(buf, value as any))); if (err1 !== undefined) return [new Map(), RpcErrCode.ReqErr]; }
+        }
+    const [bytes, status] = await this._fetch("map.echo", buf.bytes);
+    if (status !== RpcErrCode.Ok || bytes === null) return [new Map(), status];
+    const respBuf = new rt.Buffer(bytes);
+    let result = new Map() as any;
+        {
+            const [state, stateErr] = rt.getU8(respBuf);
+            if (stateErr !== null) return [new Map(), RpcErrCode.RespErr];
+            const [count, countErr] = rt.getMapCount(respBuf, state);
+            if (countErr !== undefined) return [new Map(), RpcErrCode.RespErr];
+            const [value, err] = count === 0 ? [new Map(), undefined] : rt.getMapBody(respBuf, count, (buf) => (() => { const [state, err] = rt.getU8(buf); return err !== null ? ["", rt.errU(err)] : rt.resultU(...rt.getText(buf, state)) })(), (buf) => rt.resultU(...rt.getU32(buf)));
+            if (err !== undefined) return [new Map(), RpcErrCode.RespErr];
+            result = value as any;
+        }
+    if (respBuf.len !== 0) return [new Map(), RpcErrCode.RespErr];
+    return [result as any, RpcErrCode.Ok];
+};
+
+_rpcClientProto.mapGetNested = async function(this: _RpcClientState, ): Promise<[Map<string, Map<number, string>[]>, RpcStatus]> {
+    const buf = new rt.Buffer();
+    const [bytes, status] = await this._fetch("map.get_nested", buf.bytes);
+    if (status !== RpcErrCode.Ok || bytes === null) return [new Map(), status];
+    const respBuf = new rt.Buffer(bytes);
+    let result = new Map() as any;
+        {
+            const [state, stateErr] = rt.getU8(respBuf);
+            if (stateErr !== null) return [new Map(), RpcErrCode.RespErr];
+            const [count, countErr] = rt.getMapCount(respBuf, state);
+            if (countErr !== undefined) return [new Map(), RpcErrCode.RespErr];
+            const [value, err] = count === 0 ? [new Map(), undefined] : rt.getMapBody(respBuf, count, (buf) => (() => { const [state, err] = rt.getU8(buf); return err !== null ? ["", rt.errU(err)] : rt.resultU(...rt.getText(buf, state)) })(), (buf) => (() => { const [state, stateErr] = rt.getU8(buf); if (stateErr !== null) return [[], rt.errU(stateErr)]; const [count, err] = rt.getListCount(buf, state); if (err !== null) return [[], rt.errU(err)]; const values: any[] = new Array(count); for (let i = 0; i < count; i++) { const [item, itemErr] = (() => { const [state, err] = rt.getU8(buf); if (err !== null) return [new Map(), rt.errU(err)]; const [count, countErr] = rt.getMapCount(buf, state); if (countErr !== undefined) return [new Map(), countErr]; return count === 0 ? [new Map(), undefined] : rt.getMapBody(buf, count, (buf) => rt.resultU(...rt.getU8(buf)), (buf) => (() => { const [state, err] = rt.getU8(buf); return err !== null ? ["", rt.errU(err)] : rt.resultU(...rt.getText(buf, state)) })()) })(); if (itemErr !== undefined) return [[], new Error(`[${i}]: ${itemErr.message}`)]; values[i] = item; } return [values, undefined] })());
+            if (err !== undefined) return [new Map(), RpcErrCode.RespErr];
+            result = value as any;
+        }
+    if (respBuf.len !== 0) return [new Map(), RpcErrCode.RespErr];
+    return [result as any, RpcErrCode.Ok];
 };
 
 // 获取数量
