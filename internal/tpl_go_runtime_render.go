@@ -35,6 +35,9 @@ var goRuntimeListSource string
 //go:embed tpl_go_runtime_text_list.go.txt
 var goRuntimeTextListSource string
 
+//go:embed tpl_go_runtime_map.go.txt
+var goRuntimeMapSource string
+
 func renderGoRuntimeSource() string {
 	parts := []string{
 		goRuntimeCoreSource,
@@ -47,6 +50,7 @@ func renderGoRuntimeSource() string {
 		goRuntimeBinSource,
 		goRuntimeListSource,
 		goRuntimeTextListSource,
+		goRuntimeMapSource,
 	}
 	return strings.Join(parts, "\n") + "\n"
 }
