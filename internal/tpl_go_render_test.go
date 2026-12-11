@@ -8,6 +8,46 @@ import (
 	"testing"
 )
 
+func TestGoGeneratorCompilesScalarOnlyAPI(t *testing.T) {
+	tmpDir := t.TempDir()
+	g := NewGoGenerator(Config{GoDir: tmpDir})
+	u32 := TplType{Name: "u32", Kind: TplKindBase}
+	schema := &TplSchema{Apis: []TplApi{{
+		Name:   "scalar_echo",
+		Args:   []TplApiArg{{Name: "value", Type: u32}},
+		Result: u32,
+	}}}
+	files, err := g.renderGoFiles(schema)
+	if err != nil {
+		t.Fatalf("render Go files: %v", err)
+	}
+	packageDir := filepath.Join(tmpDir, "sb")
+	if err := os.MkdirAll(packageDir, 0o700); err != nil {
+		t.Fatalf("create generated package: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(packageDir, "go.mod"), []byte("module scalarapitest\n\ngo 1.26.0\n"), 0o600); err != nil {
+		t.Fatalf("write generated module: %v", err)
+	}
+	for _, file := range files {
+		data := file.Data
+		switch filepath.Base(file.RelativePath) {
+		case "api._.go":
+			data = []byte(g.renderAPIFile(schema.Apis))
+		case "rpc.go":
+			data = []byte(g.renderRPCFile(schema.Apis))
+		}
+		if err := os.WriteFile(filepath.Join(packageDir, filepath.Base(file.RelativePath)), data, 0o600); err != nil {
+			t.Fatalf("write generated file %s: %v", file.RelativePath, err)
+		}
+	}
+	command := exec.Command("go", "test", ".")
+	command.Dir = packageDir
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("generated package tests failed: %v\n%s", err, strings.TrimSpace(string(output)))
+	}
+}
+
 func TestGoGeneratorWritesRecursiveMapFieldCodec(t *testing.T) {
 	tmpDir := t.TempDir()
 	g := NewGoGenerator(Config{GoDir: tmpDir})
@@ -15,6 +55,7 @@ func TestGoGeneratorWritesRecursiveMapFieldCodec(t *testing.T) {
 	u32 := TplType{Name: "u32", Kind: TplKindBase}
 	mapType := TplType{Kind: TplKindMap, Key: &text, Value: &u32}
 	status := TplType{Name: "status", Kind: TplKindEnum}
+	enumMapType := TplType{Kind: TplKindMap, Key: &status, Value: &u32}
 	item := TplType{Name: "item", Kind: TplKindStruct}
 	itemMap := TplType{Kind: TplKindMap, Key: &status, Value: &item}
 	listU32 := TplType{Kind: TplKindList, Element: &u32}
@@ -30,6 +71,7 @@ func TestGoGeneratorWritesRecursiveMapFieldCodec(t *testing.T) {
 		},
 		Apis: []TplApi{
 			{Name: "map_echo", Args: []TplApiArg{{Name: "values", Type: mapType}}, Result: mapType},
+			{Name: "enum_map_echo", Args: []TplApiArg{{Name: "values", Type: enumMapType}}, Result: enumMapType},
 			{Name: "nested_echo", Args: []TplApiArg{{Name: "values", Type: listOfMaps}}, Result: listOfMaps},
 			{Name: "map_list_echo", Args: []TplApiArg{{Name: "values", Type: nestedMap}}, Result: nestedMap},
 		},
@@ -60,6 +102,7 @@ func TestGoGeneratorWritesRecursiveMapFieldCodec(t *testing.T) {
 import (
   "bytes"
   "context"
+  "fmt"
   "io"
   "net/http"
   "net/http/httptest"
@@ -112,6 +155,47 @@ func TestRPCMapRoundTrip(t *testing.T) {
   nestedMapValue := map[string][]uint32{"x": {4}}
   gotMap, status := CallMapListEcho(client, context.Background(), nestedMapValue)
   if status != RpcOk || !reflect.DeepEqual(gotMap, nestedMapValue) { t.Fatalf("map-list RPC = %#v, %v", gotMap, status) }
+}
+func TestRPCMapRejectsEnumNormalizationCollision(t *testing.T) {
+  server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.Copy(w, r.Body) }))
+  defer server.Close()
+  client := NewClient(server.URL)
+  _, status := CallEnumMapEcho(client, context.Background(), map[Status]uint32{0: 1, StatusActive: 2})
+  if status != RpcReqErr { t.Fatalf("enum map collision status = %v, want %v", status, RpcReqErr) }
+}
+func TestRPCMapRejectsDuplicateResponseKeys(t *testing.T) {
+  server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+    payload := bytes.NewBuffer([]byte{1, 2})
+    for range 2 {
+      if err := SetU8(payload, 1); err != nil { t.Error(err); return }
+      if err := SetText(payload, 1, "same"); err != nil { t.Error(err); return }
+      if err := SetU32(payload, 7); err != nil { t.Error(err); return }
+    }
+    _, _ = w.Write(payload.Bytes())
+  }))
+  defer server.Close()
+  result, status := CallMapEcho(NewClient(server.URL), context.Background(), map[string]uint32{})
+  if status != RpcRespErr || result != nil { t.Fatalf("duplicate map response = %#v, %v", result, status) }
+}
+func TestRPCMapCountBoundaries(t *testing.T) {
+  calls := 0
+  var request []byte
+  server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+    calls++
+    request, _ = io.ReadAll(r.Body)
+    _, _ = w.Write([]byte{0})
+  }))
+  defer server.Close()
+  client := NewClient(server.URL)
+  values := make(map[string]uint32, 255)
+  for i := 0; i < 255; i++ { values[fmt.Sprintf("k%03d", i)] = uint32(i) }
+  result, status := CallMapEcho(client, context.Background(), values)
+  if status != RpcOk || result != nil { t.Fatalf("255-entry map = %#v, %v", result, status) }
+  if len(request) < 2 || request[0] != 1 || request[1] != 255 { t.Fatalf("255-entry request prefix = %x", request[:min(len(request), 2)]) }
+  values["overflow"] = 256
+  result, status = CallMapEcho(client, context.Background(), values)
+  if status != RpcReqErr || result != nil { t.Fatalf("256-entry map = %#v, %v", result, status) }
+  if calls != 1 { t.Fatalf("server handled %d requests, want 1", calls) }
 }
 `
 	if err := os.WriteFile(filepath.Join(packageDir, "schema_map_test.go"), []byte(testSource), 0o600); err != nil {

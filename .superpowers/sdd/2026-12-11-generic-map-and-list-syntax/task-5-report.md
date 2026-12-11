@@ -57,3 +57,75 @@ A later intermediate focused run exposed missing generated `fmt` imports and an 
 
 - Existing scalar, enum, and struct list direct encodings continue through the previous branches.
 - Runtime tests already cover map count boundaries, duplicate decoded keys, enum-key encoded collisions, malformed states, and deterministic ordering. The RPC test verifies the generated direct API path and recursive nested container round trips.
+
+## Review round 1 fix
+
+Added a scalar-only API package compilation test. It compiles the raw API and RPC renderer output so unused imports cannot be hidden by the normal generation step's import pruning. Before the fix, it failed with unused `fmt` imports in both generated files. The renderers now emit `fmt` only when an API argument or result recursively contains a map.
+
+RED command:
+
+```text
+go test ./internal -run '^TestGoGeneratorCompilesScalarOnlyAPI$'
+```
+
+Observed RED output:
+
+```text
+--- FAIL: TestGoGeneratorCompilesScalarOnlyAPI (0.06s)
+    tpl_go_render_test.go:47: generated package tests failed: exit status 1
+        # scalarapitest
+        ./api._.go:6:2: "fmt" imported and not used
+        ./rpc.go:6:2: "fmt" imported and not used
+        FAIL	scalarapitest [build failed]
+        FAIL
+FAIL
+FAIL	sb/internal	0.064s
+```
+
+GREEN command:
+
+```text
+go test ./internal -run '^TestGoGeneratorCompilesScalarOnlyAPI$'
+```
+
+Observed GREEN output:
+
+```text
+ok   sb/internal	0.127s
+```
+
+The recursive map/RPC generation test also passed after the fix.
+
+Command:
+
+```text
+go test ./internal -run '^TestGoGeneratorWritesRecursiveMapFieldCodec$'
+```
+
+Observed output:
+
+```text
+ok   sb/internal	0.750s
+```
+
+The generated-package RPC coverage also now exercises enum-default normalization collisions on API arguments, duplicate decoded keys in API responses, and map count boundaries. The 255-entry case checks the emitted API request count byte. The 256-entry case confirms the client rejects the request before sending it.
+
+Scalar-only generated-package compile command and output after the fix:
+
+```text
+go test ./internal -run '^TestGoGeneratorCompilesScalarOnlyAPI$'
+```
+
+```text
+ok   sb/internal	0.142s
+```
+
+Focused recursive-map/RPC command and output with the added API-path cases:
+
+```text
+go test ./internal -run '^TestGoGeneratorWritesRecursiveMapFieldCodec$'
+```
+
+```text
+ok   sb/internal	0.855s
+```

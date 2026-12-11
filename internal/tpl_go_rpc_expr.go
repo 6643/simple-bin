@@ -2,6 +2,27 @@ package internal
 
 import "fmt"
 
+func apisUseMapTypes(apis []TplApi) bool {
+	for _, api := range apis {
+		for _, arg := range api.Args {
+			if tplTypeUsesMap(arg.Type) {
+				return true
+			}
+		}
+		if tplTypeUsesMap(api.Result) {
+			return true
+		}
+	}
+	return false
+}
+
+func tplTypeUsesMap(t TplType) bool {
+	if t.Kind == TplKindMap {
+		return true
+	}
+	return t.Kind == TplKindList && t.Element != nil && tplTypeUsesMap(*t.Element)
+}
+
 func (g *GoGenerator) logicType(t TplType) string {
 	return g.getGoLogicType(t)
 }
