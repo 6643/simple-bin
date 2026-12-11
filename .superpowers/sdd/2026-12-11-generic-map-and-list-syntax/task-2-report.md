@@ -13,7 +13,9 @@ Implemented recursive semantic and template types with list/map child pointers. 
 
 `34e2b0b8e47b052aba3bdfbdc2d2f468d34f2c3e feat: add recursive semantic container types`
 
-`<pending>` semantic resolver tests and parser-contract correction
+`8b2add5 docs: report recursive semantic type task`
+
+`2763bf1 test: cover recursive semantic container types`
 
 ## Concern
 
