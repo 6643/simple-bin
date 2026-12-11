@@ -5,6 +5,68 @@ import (
 	"testing"
 )
 
+func namedType(name string) TypeRef { return TypeRef{Kind: TypeRefNamed, Name: name} }
+
+func listType(element TypeRef) TypeRef { return TypeRef{Kind: TypeRefList, Element: &element} }
+
+func mapType(key, value TypeRef) TypeRef {
+	return TypeRef{Kind: TypeRefMap, Key: &key, Value: &value}
+}
+
+func TestResolveRecursiveContainerTypes(t *testing.T) {
+	schema := &Schema{
+		Enums:   []Enum{{Name: "Status", Members: []EnumMemberRaw{{Name: "Ok"}}}},
+		Structs: []Struct{{Name: "Item", Fields: []Field{{Name: "values", Type: mapType(namedType("text"), listType(namedType("u32")))}}}},
+		APIs:    []API{{Name: "items", Result: mapType(namedType("text"), namedType("u32"))}},
+	}
+	ir, err := Resolve(schema)
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	fieldType := ir.Structs[0].Fields[0].Type
+	if fieldType.Kind != IRKindMap || fieldType.Key == nil || fieldType.Value == nil || fieldType.Value.Kind != IRKindList {
+		t.Fatalf("unexpected recursive IR type: %+v", fieldType)
+	}
+	tpl := convertType(ir.APIs[0].Result)
+	goType := (&GoGenerator{}).getGoType(tpl)
+	tsType := (&TsGenerator{}).getTsType(tpl)
+	if goType != "map[string]uint32" {
+		t.Fatalf("unexpected Go map type: %s", goType)
+	}
+	if tsType != "Map<string, number>" {
+		t.Fatalf("unexpected TS map type: %s", tsType)
+	}
+}
+
+func TestResolveRejectsUnsupportedMapKeys(t *testing.T) {
+	keys := []TypeRef{namedType("f64"), namedType("bin"), namedType("Item"), listType(namedType("u8")), mapType(namedType("text"), namedType("u8"))}
+	for _, key := range keys {
+		_, err := Resolve(&Schema{Structs: []Struct{{Name: "Item", Fields: []Field{{Name: "value", Type: mapType(key, namedType("u8"))}}}}})
+		if err == nil {
+			t.Fatalf("expected map key rejection for %+v", key)
+		}
+	}
+}
+
+func TestResolveRejectsNilInContainer(t *testing.T) {
+	nilType := namedType("nil")
+	cases := []TypeRef{listType(nilType), mapType(namedType("text"), nilType), mapType(nilType, namedType("u8"))}
+	for _, typ := range cases {
+		_, err := Resolve(&Schema{Structs: []Struct{{Name: "Item", Fields: []Field{{Name: "value", Type: typ}}}}})
+		if err == nil {
+			t.Fatalf("expected nil rejection for %+v", typ)
+		}
+	}
+}
+
+func TestResolveRejectsCyclesThroughContainers(t *testing.T) {
+	item := namedType("Item")
+	_, err := Resolve(&Schema{Structs: []Struct{{Name: "Item", Fields: []Field{{Name: "children", Type: listType(item)}}}}})
+	if err == nil || !strings.Contains(err.Error(), "Item -> Item") {
+		t.Fatalf("unexpected cycle result: %v", err)
+	}
+}
+
 func TestResolveBasic(t *testing.T) {
 	schema := &Schema{
 		Enums: []Enum{{
