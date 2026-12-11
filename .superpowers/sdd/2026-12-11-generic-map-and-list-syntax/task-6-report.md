@@ -113,10 +113,10 @@ PASS
 ok sb/internal
 ```
 
-The strict typecheck ran inside `TestTsGeneratedMapCodecsRunInNode` with the generated package at `/tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb` and this exact command:
+The strict typecheck ran inside `TestTsGeneratedMapCodecsRunInNode` with the generated package at `/tmp/TestTsGeneratedMapCodecsRunInNode3031867082/001/ts/sb` and this exact command:
 
 ```text
-/home/_/.local/share/vite-plus/bin/tsc --noEmit --strict --allowImportingTsExtensions --target ES2022 --module NodeNext --moduleResolution NodeNext /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/_.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/enum.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/rpc.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/runtime_base.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/runtime_bin.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/runtime_core.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/runtime_enum.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/runtime_header.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/runtime_list.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/runtime_map.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/runtime_meta.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/runtime_struct.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/runtime_text.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/struct_inventory.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/struct_item.ts /tmp/TestTsGeneratedMapCodecsRunInNode3115620503/001/ts/sb/type.ts
+/home/_/.local/share/vite-plus/bin/tsc --noEmit --strict --allowImportingTsExtensions --target ES2022 --module NodeNext --moduleResolution NodeNext /tmp/TestTsGeneratedMapCodecsRunInNode3031867082/001/ts/sb/_.ts /tmp/TestTsGeneratedMapCodecsRunInNode3031867082/001/ts/sb/enum.ts /tmp/TestTsGeneratedMapCodecsRunInNode3031867082/001/ts/sb/rpc.ts /tmp/TestTsGeneratedMapCodecsRunInNode3031867082/001/ts/sb/runtime_base.ts /tmp/TestTsGeneratedMapCodecsRunInNode3031867082/001/ts/sb/runtime_bin.ts /tmp/TestTsGeneratedMapCodecsRunInNode3031867082/001/ts/sb/runtime_core.ts /tmp/TestTsGeneratedMapCodecsRunInNode3031867082/001/ts/sb/runtime_enum.ts /tmp/TestTsGeneratedMapCodecsRunInNode3031867082/001/ts/sb/runtime_header.ts /tmp/TestTsGeneratedMapCodecsRunInNode3031867082/001/ts/sb/runtime_list.ts /tmp/TestTsGeneratedMapCodecsRunInNode3031867082/001/ts/sb/runtime_map.ts /tmp/TestTsGeneratedMapCodecsRunInNode3031867082/001/ts/sb/runtime_meta.ts /tmp/TestTsGeneratedMapCodecsRunInNode3031867082/001/ts/sb/runtime_struct.ts /tmp/TestTsGeneratedMapCodecsRunInNode3031867082/001/ts/sb/runtime_text.ts /tmp/TestTsGeneratedMapCodecsRunInNode3031867082/001/ts/sb/struct_inventory.ts /tmp/TestTsGeneratedMapCodecsRunInNode3031867082/001/ts/sb/struct_item.ts /tmp/TestTsGeneratedMapCodecsRunInNode3031867082/001/ts/sb/type.ts
 ```
 
 Output: no diagnostics, exit status 0.
@@ -130,3 +130,19 @@ ok sb/internal 0.005s
 go test ./internal -run 'Test(TsGeneratorWritesRecursiveMapCodec|ValidateTsPackage)' -count=1
 ok sb/internal 0.006s
 ```
+
+Final fix-round commands after the implementation commit produced:
+
+```text
+go test ./internal -run 'TestTsGeneratorWritesRecursiveMapCodec$' -count=1
+ok sb/internal 0.009s
+
+go test ./internal -run 'Test(TsGeneratorWritesRecursiveMapCodec|ValidateTsPackage)' -count=1
+ok sb/internal 0.006s
+
+go test ./internal -run 'TestTs(RuntimeMapBodyBehavior|GeneratedMapCodecsRunInNode)$' -count=1 -v
+PASS
+ok sb/internal 0.524s
+```
+
+The Node command was `/home/_/.local/share/vite-plus/js_runtime/node/26.15.0/bin/node --experimental-strip-types --test /tmp/TestTsGeneratedMapCodecsRunInNode3031867082/001/ts/sb/generated_map.test.ts`. It reported 2 tests, 2 passed, and 0 failed. The strict TypeScript command above emitted no diagnostics and exited 0. `git diff --check` passed. The full `internal` suite was not rerun for this targeted fix round.
