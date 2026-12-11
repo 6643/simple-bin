@@ -28,6 +28,7 @@ func (g *GoGenerator) renderAPIFile(apis []TplApi) string {
 	w.Line("import (")
 	w.Line("\t\"bytes\"")
 	w.Line("\t\"context\"")
+	w.Line("\t\"fmt\"")
 	w.Line("\t\"io\"")
 	w.Line("\t\"log\"")
 	w.Line("\t\"net/http\"")

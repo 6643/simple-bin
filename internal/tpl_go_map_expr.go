@@ -68,7 +68,20 @@ func (g *GoGenerator) mapSetBody(t TplType, buf, ref string) string {
 			return fmt.Sprintf("state, err := %s; if err != nil { return err }; if err := SetU8(%s, state); err != nil { return err }; if state == 0 { return nil }; if err := SetU8(%s, uint8(len(%s))); err != nil { return err }; return SetValueList(%s, %s, func(itemBuf *bytes.Buffer, item %s) error { %s })", stateExpr, buf, buf, ref, buf, ref, g.getGoType(elem), elemSet)
 		}
 		if tplElement(t).Kind == TplKindBase {
-			return fmt.Sprintf("state, err := %s; if err != nil { return err }; if err := SetU8(%s, state); err != nil { return err }; return %s", stateExpr, buf, g.listSetCall(t, ref, "state"))
+			elem := tplElement(t)
+			var listCall string
+			switch elem.Name {
+			case "bool":
+				listCall = fmt.Sprintf("SetBoolList(%s, state, %s)", buf, ref)
+			case "text":
+				listCall = fmt.Sprintf("SetTextList(%s, state, %s)", buf, ref)
+			case "bin":
+				listCall = fmt.Sprintf("SetBinList(%s, state, %s)", buf, ref)
+			default:
+				width, _ := goBaseEncodedWidth(elem.Name)
+				listCall = fmt.Sprintf("SetZeroList(%s, state, %s, %d, %s)", buf, ref, width, g.primitiveSetter(elem.Name))
+			}
+			return fmt.Sprintf("state, err := %s; if err != nil { return err }; if err := SetU8(%s, state); err != nil { return err }; return %s", stateExpr, buf, listCall)
 		}
 		if elem := *t.Element; elem.Kind == TplKindStruct || elem.Kind == TplKindEnum {
 			name := PascalCase(elem.Name)

@@ -9,6 +9,7 @@ func (g *GoGenerator) renderRPCFile(apis []TplApi) string {
 	w.Line("import (")
 	w.Line("\t\"bytes\"")
 	w.Line("\t\"context\"")
+	w.Line("\t\"fmt\"")
 	w.Line("\t\"io\"")
 	w.Line("\t\"net/http\"")
 	w.Line("\t\"strings\"")

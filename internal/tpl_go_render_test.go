@@ -28,6 +28,11 @@ func TestGoGeneratorWritesRecursiveMapFieldCodec(t *testing.T) {
 			{Name: "item", Fields: []TplStructField{{Name: "value", Type: u32}}},
 			{Name: "inventory", Fields: []TplStructField{{Name: "counts", Type: mapType}, {Name: "items", Type: itemMap}, {Name: "nested", Type: nestedMap}, {Name: "deep", Type: deepMap}, {Name: "listNested", Type: listNestedMap}}},
 		},
+		Apis: []TplApi{
+			{Name: "map_echo", Args: []TplApiArg{{Name: "values", Type: mapType}}, Result: mapType},
+			{Name: "nested_echo", Args: []TplApiArg{{Name: "values", Type: listOfMaps}}, Result: listOfMaps},
+			{Name: "map_list_echo", Args: []TplApiArg{{Name: "values", Type: nestedMap}}, Result: nestedMap},
+		},
 	}
 	if err := g.Generate(schema); err != nil {
 		t.Fatalf("generate Go: %v", err)
@@ -54,6 +59,11 @@ func TestGoGeneratorWritesRecursiveMapFieldCodec(t *testing.T) {
 	testSource := `package sb
 import (
   "bytes"
+  "context"
+  "io"
+  "net/http"
+  "net/http/httptest"
+  "reflect"
   "testing"
 )
 func TestMapRoundTripAndOrdering(t *testing.T) {
@@ -83,6 +93,25 @@ func TestMapRejectsInvalidStateAndZeroCount(t *testing.T) {
     var decoded Inventory
     if err := GetInventory(bytes.NewBuffer(data), &decoded); err == nil { t.Fatalf("expected malformed map rejection for %x", data) }
   }
+}
+func TestRPCMapRoundTrip(t *testing.T) {
+  var request []byte
+  server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { request, _ = io.ReadAll(r.Body); _, _ = w.Write(request) }))
+  defer server.Close()
+  client := NewClient(server.URL)
+  values := map[string]uint32{"b": 2, "a": 1}
+  result, status := CallMapEcho(client, context.Background(), values)
+  if status != RpcOk || !reflect.DeepEqual(values, result) { t.Fatalf("map RPC = %#v, %v", result, status) }
+  if len(request) == 0 || request[0] != 1 { t.Fatalf("map RPC request framing = %x", request) }
+  firstRequest := append([]byte(nil), request...)
+  _, status = CallMapEcho(client, context.Background(), map[string]uint32{"a": 1, "b": 2})
+  if status != RpcOk || !bytes.Equal(firstRequest, request) { t.Fatalf("map RPC output depends on insertion order: %x != %x", firstRequest, request) }
+  nested := []map[string]uint32{{"x": 4}}
+  got, status := CallNestedEcho(client, context.Background(), nested)
+  if status != RpcOk || len(got) != 1 || got[0]["x"] != 4 { t.Fatalf("nested RPC = %#v, %v", got, status) }
+  nestedMapValue := map[string][]uint32{"x": {4}}
+  gotMap, status := CallMapListEcho(client, context.Background(), nestedMapValue)
+  if status != RpcOk || !reflect.DeepEqual(gotMap, nestedMapValue) { t.Fatalf("map-list RPC = %#v, %v", gotMap, status) }
 }
 `
 	if err := os.WriteFile(filepath.Join(packageDir, "schema_map_test.go"), []byte(testSource), 0o600); err != nil {

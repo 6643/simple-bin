@@ -23,9 +23,19 @@ func (g *GoGenerator) directRead(w *sourceWriter, t TplType, target, bufVar, onE
 		w.Linef("\t\tif err != nil { %s }", onErr)
 		w.Linef("\t\t%s = value", target)
 	case isTplList(t):
+		if t.Kind == TplKindList && t.Element != nil && (t.Element.Kind == TplKindMap || t.Element.Kind == TplKindList) {
+			w.Linef("\t\tvalue, err := func() (%s, error) { %s }()", g.getGoType(t), g.mapGetBody(t, bufVar))
+			w.Linef("\t\tif err != nil { %s }", onErr)
+			w.Linef("\t\t%s = value", target)
+			break
+		}
 		w.Linef("\t\tstate, err := GetU8(%s)", bufVar)
 		w.Linef("\t\tif err != nil { %s }", onErr)
 		w.Linef("\t\tvalue, err := %s", g.directListGetExpr(t, "state", bufVar))
+		w.Linef("\t\tif err != nil { %s }", onErr)
+		w.Linef("\t\t%s = value", target)
+	case t.Kind == TplKindMap && t.Key != nil && t.Value != nil:
+		w.Linef("\t\tvalue, err := func() (%s, error) { %s }()", g.getGoType(t), g.mapGetBody(t, bufVar))
 		w.Linef("\t\tif err != nil { %s }", onErr)
 		w.Linef("\t\t%s = value", target)
 	case t.Kind == TplKindStruct:
@@ -66,10 +76,16 @@ func (g *GoGenerator) directWrite(w *sourceWriter, t TplType, ref, bufVar, onErr
 		w.Linef("\t\tif err := SetU8(%s, state); err != nil { %s }", bufVar, onErr)
 		w.Linef("\t\tif err := SetBin(%s, state, %s); err != nil { %s }", bufVar, ref, onErr)
 	case isTplList(t):
+		if t.Kind == TplKindList && t.Element != nil && (t.Element.Kind == TplKindMap || t.Element.Kind == TplKindList) {
+			w.Linef("\t\tif err := func() error { %s }(); err != nil { %s }", g.mapSetBody(t, bufVar, ref), onErr)
+			break
+		}
 		w.Linef("\t\tstate, err := ListCountState(len(%s))", ref)
 		w.Linef("\t\tif err != nil { %s }", onErr)
 		w.Linef("\t\tif err := SetU8(%s, state); err != nil { %s }", bufVar, onErr)
 		w.Linef("\t\tif err := %s; err != nil { %s }", g.directListSetExpr(t, ref, "state", bufVar), onErr)
+	case t.Kind == TplKindMap && t.Key != nil && t.Value != nil:
+		w.Linef("\t\tif err := func() error { %s }(); err != nil { %s }", g.mapSetBody(t, bufVar, ref), onErr)
 	case t.Kind == TplKindStruct:
 		w.Linef("\t\tif err := %s(%s, %s); err != nil { %s }", g.structSetName(t.Name), bufVar, ref, onErr)
 	case t.Kind == TplKindEnum:

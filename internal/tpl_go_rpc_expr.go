@@ -7,7 +7,7 @@ func (g *GoGenerator) logicType(t TplType) string {
 }
 
 func (g *GoGenerator) defaultReturn(t TplType) string {
-	if t.Kind == TplKindStruct || isTplList(t) {
+	if t.Kind == TplKindStruct || t.Kind == TplKindMap || isTplList(t) {
 		return "nil"
 	}
 	return g.getGoValue(t.Name)
