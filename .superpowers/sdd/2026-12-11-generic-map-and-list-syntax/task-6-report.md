@@ -75,6 +75,26 @@ The first executable runtime run was red:
 go test ./internal -run '^TestTsRuntimeMapBodyBehavior$'
 ```
 
+The generated package test also confirmed the bin callback defect before adding explicit bin branches. With those branches temporarily absent, this command failed strict TypeScript parsing at generated `rt.` calls:
+
+```text
+go test ./internal -run '^TestTsGeneratedMapCodecsRunInNode$' -count=1
+```
+
+Relevant output:
+
+```text
+strict generated TypeScript check failed: exit status 1
+rpc.ts(154,400): error TS1003: Identifier expected.
+rpc.ts(165,270): error TS1003: Identifier expected.
+struct_inventory.ts(32,425): error TS1003: Identifier expected.
+struct_inventory.ts(32,507): error TS1003: Identifier expected.
+struct_inventory.ts(32,696): error TS1003: Identifier expected.
+FAIL sb/internal
+```
+
+Restoring the bin branches made the generated package strict check and Node round trips pass again.
+
 Output included the following failures from Node `v26.15.0`:
 
 ```text
