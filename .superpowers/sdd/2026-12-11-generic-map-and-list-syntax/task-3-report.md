@@ -23,3 +23,9 @@ Generated struct fields, RPC arguments/results, recursive map/list integration, 
 ## First attempt history
 
 The initial pass added map-body helpers and a rendered-source parse/assertion test, but lacked recursive-value list helpers and executable generated-runtime behavior coverage. Those gaps were closed in the final implementation above.
+
+## Round 1 fix: empty map body
+
+- TDD red: after changing the executable test to require size 0 and an unchanged empty destination buffer, `go test ./internal -run 'Test(GoRuntimeRendersMapBodyHelpers|GoRuntimeMapBodyBehavior)$' -count=1` failed in the temporary module with `empty map size = 1, <nil>`.
+- Implemented early returns for empty maps in `SizeMapBody` and `SetMapBody`, preserving the existing count-limit validation.
+- TDD green: the same command completed with `ok sb/internal 0.214s`.

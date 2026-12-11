@@ -74,8 +74,10 @@ func TestMapCollisionsDuplicatesAndCounts(t *testing.T) {
 	if err := SetMapBody(&buf, collision, byteKey, byteValue); err == nil { t.Fatal("SetMapBody accepted encoded-key collision") }
 	duplicate := bytes.NewBuffer([]byte{1, 11, 1, 22})
 	if _, err := GetMapBody(duplicate, 2, intKey, readByte); err == nil { t.Fatal("GetMapBody accepted duplicate decoded keys") }
-	if _, err := SizeMapBody(map[int]byte{}, byteKey, func(byte) (int, error) { return 1, nil }); err != nil { t.Fatal(err) }
-	if err := SetMapBody(&buf, map[int]byte{}, byteKey, byteValue); err != nil || !bytes.Equal(buf.Bytes(), []byte{0}) { t.Fatalf("empty map = %v, %v", buf.Bytes(), err) }
+	emptySize, err := SizeMapBody(map[int]byte{}, byteKey, func(byte) (int, error) { return 1, nil })
+	if err != nil || emptySize != 0 { t.Fatalf("empty map size = %d, %v", emptySize, err) }
+	var emptyBuffer bytes.Buffer
+	if err := SetMapBody(&emptyBuffer, map[int]byte{}, byteKey, byteValue); err != nil || emptyBuffer.Len() != 0 { t.Fatalf("empty map output = %v, %v", emptyBuffer.Bytes(), err) }
 	max := make(map[int]byte, 255)
 	for i := 0; i < 255; i++ { max[i] = byte(i) }
 	if _, err := SizeMapBody(max, byteKey, func(byte) (int, error) { return 1, nil }); err != nil { t.Fatal(err) }

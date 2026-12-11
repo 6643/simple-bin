@@ -2,6 +2,9 @@ func SizeMapBody[K comparable, V any](values map[K]V, encodeKey func(K) ([]byte,
 	if len(values) > 255 {
 		return 0, fmt.Errorf("map count exceeds u8 max: %d", len(values))
 	}
+	if len(values) == 0 {
+		return 0, nil
+	}
 	size := 1
 	seen := make(map[string]struct{}, len(values))
 	for key, value := range values {
@@ -26,6 +29,9 @@ func SizeMapBody[K comparable, V any](values map[K]V, encodeKey func(K) ([]byte,
 func SetMapBody[K comparable, V any](buf *bytes.Buffer, values map[K]V, encodeKey func(K) ([]byte, error), setValue func(*bytes.Buffer, V) error) error {
 	if len(values) > 255 {
 		return fmt.Errorf("map count exceeds u8 max: %d", len(values))
+	}
+	if len(values) == 0 {
+		return nil
 	}
 	type entry struct {
 		key K
