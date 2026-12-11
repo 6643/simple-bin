@@ -246,6 +246,7 @@ export const mapField = <T, K, V>(
     setValue: (buf: Buffer, value: V) => Err,
     getKey: (buf: Buffer) => [K, Err],
     getValue: (buf: Buffer) => [V, Err],
+    eqValue: (left: V, right: V) => boolean,
 ): StructField<T> => ({
     key,
     label,
@@ -271,7 +272,7 @@ export const mapField = <T, K, V>(
         return err;
     },
     isZero: (value) => value instanceof Map && value.size === 0,
-    eq: (left, right) => left instanceof Map && right instanceof Map && left.size === right.size && Array.from(left).every(([k, v]) => right.has(k) && right.get(k) === v),
+    eq: (left, right) => left instanceof Map && right instanceof Map && left.size === right.size && Array.from(left).every(([key, value]) => right.has(key) && eqValue(value, right.get(key)!)),
 });
 
 const _arrayState = (value: any): [number, Err] => {

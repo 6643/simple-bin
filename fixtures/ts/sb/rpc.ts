@@ -1,5 +1,5 @@
 import * as rt from "./runtime_core.ts"
-import { DefaultOrderStatus, IsAssignableOrderStatus, IsDefaultOrderStatus, IsOrderStatus, NormalizeOrderStatus, OrderStatus, getOrderStatusListBody, setOrderStatusListBody } from "./enum.ts"
+import { DefaultOrderStatus, IsAssignableOrderStatus, IsDefaultOrderStatus, IsOrderStatus, NormalizeOrderStatus, OrderStatus, eqOrderStatusValue, getOrderStatusListBody, setOrderStatusListBody } from "./enum.ts"
 import type { SimInfo } from "./struct_sim_info.ts"
 import { getSimInfoListBody, newSimInfo, readSimInfo, setSimInfo, setSimInfoListBody } from "./struct_sim_info.ts"
 

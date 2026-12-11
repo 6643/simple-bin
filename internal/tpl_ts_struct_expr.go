@@ -49,8 +49,8 @@ func (g *TsGenerator) tsFieldMetaExpr(structName string, field TplStructField) s
 	label := PascalCase(field.Name)
 	t := field.Type
 	if t.Kind == TplKindMap {
-		return fmt.Sprintf("rm.mapField<%s, %s, %s>(%q, %q, %s, %s, %s, %s, %s)", structName, g.tsQualifiedType(*t.Key), g.tsQualifiedType(*t.Value), key, label,
-			g.tsMapSizeCallback(*t.Key), g.tsMapValueSizeCallback(*t.Value), g.tsMapSetCallback(*t.Value), g.tsMapGetCallback(*t.Key), g.tsMapGetCallback(*t.Value))
+		return fmt.Sprintf("rm.mapField<%s, %s, %s>(%q, %q, %s, %s, %s, %s, %s, %s)", structName, g.tsQualifiedType(*t.Key), g.tsQualifiedType(*t.Value), key, label,
+			g.tsMapSizeCallback(*t.Key), g.tsMapValueSizeCallback(*t.Value), g.tsMapSetCallback(*t.Value), g.tsMapGetCallback(*t.Key), g.tsMapGetCallback(*t.Value), g.tsMapEqCallback(*t.Value))
 	}
 	elem := tplElement(t)
 	typeName := PascalCase(elem.Name)

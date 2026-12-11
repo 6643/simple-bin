@@ -143,6 +143,8 @@ func (g *GoGenerator) mapGetBody(t TplType, buf string) string {
 	switch t.Name {
 	case "text":
 		return fmt.Sprintf("state, err := GetU8(%s); if err != nil { return \"\", err }; return GetText(%s, state)", buf, buf)
+	case "bin":
+		return fmt.Sprintf("state, err := GetU8(%s); if err != nil { return nil, err }; return GetBinInto(%s, state, nil)", buf, buf)
 	case "bool":
 		return fmt.Sprintf("value, err := GetU8(%s); if err != nil { return false, err }; if value > 1 { return false, fmt.Errorf(\"invalid bool: %%d\", value) }; return value != 0, nil", buf)
 	default:

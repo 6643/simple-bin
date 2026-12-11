@@ -349,6 +349,9 @@ func TestMapFixtureCanonicalOrderingAndNestedValues(t *testing.T) {
 		Nested: map[string][]map[uint8]string{
 			"items": {{2: "two", 1: "one"}, {}},
 		},
+		Objects:   map[string]*SimInfo{"sim": {Id: 12, Title: "nested struct"}},
+		Binaries:  map[string][]byte{"payload": {1, 2, 3}},
+		Operators: map[string]SimOperator{"primary": SimOperatorYd},
 	}
 	second := &MapFixture{
 		Values:   map[string]uint32{"中": 3, "a": 1, "z": 9},
@@ -356,6 +359,9 @@ func TestMapFixtureCanonicalOrderingAndNestedValues(t *testing.T) {
 		Nested: map[string][]map[uint8]string{
 			"items": {{1: "one", 2: "two"}, {}},
 		},
+		Objects:   map[string]*SimInfo{"sim": {Title: "nested struct", Id: 12}},
+		Binaries:  map[string][]byte{"payload": {1, 2, 3}},
+		Operators: map[string]SimOperator{"primary": SimOperatorYd},
 	}
 	var firstBuf, secondBuf bytes.Buffer
 	if err := SetMapFixture(&firstBuf, first); err != nil {
@@ -381,7 +387,7 @@ func TestMapFixtureEmptyDuplicateAndCountBounds(t *testing.T) {
 	if err := SetMapFixture(&empty, &MapFixture{}); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := empty.Bytes(), []byte{0}; !bytes.Equal(got, want) {
+	if got, want := empty.Bytes(), []byte{0, 0}; !bytes.Equal(got, want) {
 		t.Fatalf("empty map encoding = %x, want %x", got, want)
 	}
 	if _, err := ReadMapFixture(bytes.NewBuffer([]byte{0x40, 2, 1, 1, 'a', 1, 0, 0, 0, 1, 1, 'a', 2, 0, 0, 0})); err == nil {

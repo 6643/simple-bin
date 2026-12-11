@@ -278,6 +278,9 @@ async function demo() {
 | values | map[text,u32] |  |
 | by_status | map[SimOperator,text] |  |
 | nested | map[text,[map[u8,text]]] |  |
+| objects | map[text,SimInfo] |  |
+| binaries | map[text,bin] |  |
+| operators | map[text,SimOperator] |  |
 
 #### SimInfo
 | Field | Type | Description |

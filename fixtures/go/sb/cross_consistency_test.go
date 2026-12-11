@@ -281,9 +281,12 @@ func buildCrossWireCases() []crossWireCase {
 	return []crossWireCase{
 		structWireCase("struct.mapFixture.empty", "struct.mapFixture", &MapFixture{}, SetMapFixture, ReadMapFixture, EqMapFixture),
 		structWireCase("struct.mapFixture.rich", "struct.mapFixture", &MapFixture{
-			Values:   map[string]uint32{"z": 9, "a": 1, "中": 3},
-			ByStatus: map[SimOperator]string{SimOperatorYd: "mobile", SimOperatorZz: "telecom"},
-			Nested:   map[string][]map[uint8]string{"items": {{2: "two", 1: "one"}, {}}},
+			Values:    map[string]uint32{"z": 9, "a": 1, "中": 3},
+			ByStatus:  map[SimOperator]string{SimOperatorYd: "mobile", SimOperatorZz: "telecom"},
+			Nested:    map[string][]map[uint8]string{"items": {{2: "two", 1: "one"}, {}}},
+			Objects:   map[string]*SimInfo{"sim": {Id: 12, Title: "nested struct"}},
+			Binaries:  map[string][]byte{"payload": {1, 2, 3}},
+			Operators: map[string]SimOperator{"primary": SimOperatorYd},
 		}, SetMapFixture, ReadMapFixture, EqMapFixture),
 		mapTextU32WireCase("api.map.echo.req", map[string]uint32{"z": 9, "a": 1, "中": 3}),
 		mapTextU32WireCase("api.map.echo.req.empty", map[string]uint32{}),
@@ -325,7 +328,7 @@ func buildCrossWireRejectCases() []crossWireRejectCase {
 		{
 			name: "struct.mapFixture.duplicate_key",
 			kind: "struct.mapFixture",
-			hex:  "40020101610100000001016102000000",
+			hex:  "4000020101610100000001016102000000",
 			verifyLocal: func(data []byte) error {
 				_, err := ReadMapFixture(bytes.NewBuffer(data))
 				return err

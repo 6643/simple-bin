@@ -52,8 +52,10 @@ func TestGoGeneratorWritesRecursiveMapFieldCodec(t *testing.T) {
 	tmpDir := t.TempDir()
 	g := NewGoGenerator(Config{GoDir: tmpDir})
 	text := TplType{Name: "text", Kind: TplKindBase}
+	bin := TplType{Name: "bin", Kind: TplKindBase}
 	u32 := TplType{Name: "u32", Kind: TplKindBase}
 	mapType := TplType{Kind: TplKindMap, Key: &text, Value: &u32}
+	binMapType := TplType{Kind: TplKindMap, Key: &text, Value: &bin}
 	status := TplType{Name: "status", Kind: TplKindEnum}
 	enumMapType := TplType{Kind: TplKindMap, Key: &status, Value: &u32}
 	item := TplType{Name: "item", Kind: TplKindStruct}
@@ -67,7 +69,7 @@ func TestGoGeneratorWritesRecursiveMapFieldCodec(t *testing.T) {
 		Enums: []TplEnum{{Name: "status", Children: []TplEnumChild{{ID: 1, Name: "active"}}}},
 		Structs: []TplStruct{
 			{Name: "item", Fields: []TplStructField{{Name: "value", Type: u32}}},
-			{Name: "inventory", Fields: []TplStructField{{Name: "counts", Type: mapType}, {Name: "items", Type: itemMap}, {Name: "nested", Type: nestedMap}, {Name: "deep", Type: deepMap}, {Name: "listNested", Type: listNestedMap}}},
+			{Name: "inventory", Fields: []TplStructField{{Name: "counts", Type: mapType}, {Name: "items", Type: itemMap}, {Name: "nested", Type: nestedMap}, {Name: "deep", Type: deepMap}, {Name: "listNested", Type: listNestedMap}, {Name: "blobs", Type: binMapType}}},
 		},
 		Apis: []TplApi{
 			{Name: "map_echo", Args: []TplApiArg{{Name: "values", Type: mapType}}, Result: mapType},
@@ -93,6 +95,7 @@ func TestGoGeneratorWritesRecursiveMapFieldCodec(t *testing.T) {
 	assertContains(t, generated, "MapField[Inventory, string, []uint32]")
 	assertContains(t, generated, "MapField[Inventory, string, map[string][]uint32]")
 	assertContains(t, generated, "MapField[Inventory, string, []map[string]uint32]")
+	assertContains(t, generated, "MapField[Inventory, string, []byte]")
 	module := "module mapfieldtest\n\ngo 1.26.0\n"
 	packageDir := filepath.Join(tmpDir, "sb")
 	if err := os.WriteFile(filepath.Join(packageDir, "go.mod"), []byte(module), 0o600); err != nil {
@@ -110,8 +113,8 @@ import (
   "testing"
 )
 func TestMapRoundTripAndOrdering(t *testing.T) {
-	left := &Inventory{Counts: map[string]uint32{"b": 2, "a": 1}, Items: map[Status]*Item{StatusActive: {Value: 9}}, Nested: map[string][]uint32{"z": {3, 4}, "a": {1, 2}}, Deep: map[string]map[string][]uint32{"outer": {"inner": {8, 9}}}, ListNested: map[string][]map[string]uint32{"outer": {{"inner": 8}}}}
-	right := &Inventory{Counts: map[string]uint32{"a": 1, "b": 2}, Items: map[Status]*Item{StatusActive: {Value: 9}}, Nested: map[string][]uint32{"a": {1, 2}, "z": {3, 4}}, Deep: map[string]map[string][]uint32{"outer": {"inner": {8, 9}}}, ListNested: map[string][]map[string]uint32{"outer": {{"inner": 8}}}}
+	left := &Inventory{Counts: map[string]uint32{"b": 2, "a": 1}, Items: map[Status]*Item{StatusActive: {Value: 9}}, Nested: map[string][]uint32{"z": {3, 4}, "a": {1, 2}}, Deep: map[string]map[string][]uint32{"outer": {"inner": {8, 9}}}, ListNested: map[string][]map[string]uint32{"outer": {{"inner": 8}}}, Blobs: map[string][]byte{"payload": {1, 2, 3}}}
+	right := &Inventory{Counts: map[string]uint32{"a": 1, "b": 2}, Items: map[Status]*Item{StatusActive: {Value: 9}}, Nested: map[string][]uint32{"a": {1, 2}, "z": {3, 4}}, Deep: map[string]map[string][]uint32{"outer": {"inner": {8, 9}}}, ListNested: map[string][]map[string]uint32{"outer": {{"inner": 8}}}, Blobs: map[string][]byte{"payload": {1, 2, 3}}}
   var first, second bytes.Buffer
   if err := SetInventory(&first, left); err != nil { t.Fatal(err) }
   if err := SetInventory(&second, right); err != nil { t.Fatal(err) }

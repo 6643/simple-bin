@@ -91,4 +91,70 @@ go run . -go /tmp/simple-bin-task7-demo/go -ts /tmp/simple-bin-task7-demo/ts -ta
 
 ## Commit
 
-Committed Task 7 deliverables as `9ca4d5f9b7e26fb87f5587b04442be962a02310b` (`docs: add generic map and list fixtures`). The working tree contains only the pre-existing untracked plan and approved spec files.
+Original Task 7 deliverables were committed as `9ca4d5f9b7e26fb87f5587b04442be962a02310b` (`docs: add generic map and list fixtures`). Follow-up fix commits are listed in the fix section below.
+
+
+## Follow-up fix round 1
+
+Review found TypeScript map equality compared decoded values with JavaScript reference identity. `mapField` now takes an equality callback generated from the map value type. It uses runtime scalar equality, normalized enum equality, byte-wise binary equality, generated struct equality, and recursive list/map equality while retaining native `Map` key identity. The runtime test now asserts `eqMapFixture(original, decoded)` for a nested list/map, separately decoded struct, binary payload, and enum values, then changes a nested value and asserts false.
+
+The same fixture addition exposed that Go `map<text, bin>` value decoding was missing. `mapGetBody` now reads the bin state and delegates to `GetBinInto`. `TestGoGeneratorWritesRecursiveMapFieldCodec` includes a generated `map<text, bin>` field and checks that generated package compilation and roundtrip succeed.
+
+TDD evidence for recursive equality used the focused runtime case before the callback implementation:
+
+```text
+node --test --test-name-pattern='map output is canonical' fixtures/ts/sb/runtime.test.ts
+✖ map output is canonical across insertion orders and nested values roundtrip
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal
+  false !== true
+      at TestContext.<anonymous> (fixtures/ts/sb/runtime.test.ts:227:16)
+ℹ tests 1
+ℹ pass 0
+ℹ fail 1
+```
+
+The same command passed after the generated callback fix.
+
+TDD evidence for Go binary value decoding: with the generated test field present and the decoder fix temporarily reverted, this command failed as expected:
+
+```text
+go test ./internal -run '^TestGoGeneratorWritesRecursiveMapFieldCodec$' -count=1
+--- FAIL: TestGoGeneratorWritesRecursiveMapFieldCodec
+    tpl_go_render_test.go:82: generate Go: 生成源码类型检查失败
+          schema.gen.go:920:60: not enough return values
+        have (*bytes.Buffer)
+        want ([]byte, error)
+FAIL
+FAIL	sb/internal	0.352s
+FAIL
+```
+
+After restoring the decoder branch, the focused test passed.
+
+Final follow-up verification passed:
+
+```text
+go test ./...
+?   sb  [no test files]
+ok  sb/fixtures/go/sb  1.726s
+ok  sb/internal  (cached)
+```
+
+```text
+node --test fixtures/ts/sb
+ℹ tests 90
+ℹ suites 10
+ℹ pass 90
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+```
+
+The exact strict TypeScript check passed with no diagnostics:
+
+```text
+tsc --noEmit --strict --allowImportingTsExtensions --target es2022 --module esnext --moduleResolution bundler --types node fixtures/ts/sb/*.ts
+```
+
+It used the same temporary cached `@types/node` symlink approach documented above. `git diff --check` passed.

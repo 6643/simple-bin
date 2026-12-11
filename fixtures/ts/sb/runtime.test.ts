@@ -1,6 +1,6 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { getMapFixture, newMapFixture, setMapFixture } from "./struct_map_fixture.ts";
+import { eqMapFixture, getMapFixture, newMapFixture, setMapFixture } from "./struct_map_fixture.ts";
 import { OrderStatus, SimOperator } from "./enum.ts";
 import { getRecharge, newRecharge, setRecharge } from "./struct_recharge.ts";
 import { newSim, setSim } from "./struct_sim.ts";
@@ -201,10 +201,22 @@ describe("generated map codecs", () => {
         first.values = new Map([["z", 9], ["a", 1], ["中", 3]]);
         first.byStatus = new Map([[SimOperator.Yd, "mobile"], [SimOperator.Zz, "telecom"]]);
         first.nested = new Map([["items", [new Map([[2, "two"], [1, "one"]]), new Map()]]]);
+        const firstObject = newSimInfo();
+        firstObject.id = 12;
+        firstObject.title = "nested struct";
+        first.objects = new Map([["sim", firstObject]]);
+        first.binaries = new Map([["payload", new Uint8Array([1, 2, 3])]]);
+        first.operators = new Map([["primary", SimOperator.Yd]]);
         const second = newMapFixture();
         second.values = new Map([["中", 3], ["a", 1], ["z", 9]]);
         second.byStatus = new Map([[SimOperator.Zz, "telecom"], [SimOperator.Yd, "mobile"]]);
         second.nested = new Map([["items", [new Map([[1, "one"], [2, "two"]]), new Map()]]]);
+        const secondObject = newSimInfo();
+        secondObject.id = 12;
+        secondObject.title = "nested struct";
+        second.objects = new Map([["sim", secondObject]]);
+        second.binaries = new Map([["payload", new Uint8Array([1, 2, 3])]]);
+        second.operators = new Map([["primary", SimOperator.Yd]]);
         const firstBuf = new Buffer();
         const secondBuf = new Buffer();
         assert.equal(setMapFixture(firstBuf, first), undefined);
@@ -216,14 +228,17 @@ describe("generated map codecs", () => {
         assert.deepEqual([...decoded.values].sort(([left], [right]) => left.localeCompare(right)), [...first.values].sort(([left], [right]) => left.localeCompare(right)));
         assert.deepEqual([...decoded.byStatus].sort(([left], [right]) => left - right), [...first.byStatus].sort(([left], [right]) => left - right));
         assert.deepEqual(decoded.nested.get("items")?.map((map) => [...map].sort(([left], [right]) => left - right)), first.nested.get("items")?.map((map) => [...map].sort(([left], [right]) => left - right)));
+        assert.equal(eqMapFixture(first, decoded), true);
+        decoded.nested.get("items")?.[0].set(1, "changed");
+        assert.equal(eqMapFixture(first, decoded), false);
     });
 
     test("empty maps, duplicate wire keys, enum normalization collision, and count bounds", () => {
         const empty = new Buffer();
         assert.equal(setMapFixture(empty, newMapFixture()), undefined);
-        assert.deepEqual(empty.bytes, new Uint8Array([0]));
+        assert.deepEqual(empty.bytes, new Uint8Array([0, 0]));
 
-        const duplicate = new Buffer(new Uint8Array([0x40, 2, 1, 1, 0x61, 1, 0, 0, 0, 1, 1, 0x61, 2, 0, 0, 0]));
+        const duplicate = new Buffer(new Uint8Array([0x40, 0, 2, 1, 1, 0x61, 1, 0, 0, 0, 1, 1, 0x61, 2, 0, 0, 0]));
         const [, duplicateErr] = getMapFixture(duplicate);
         assert.match(duplicateErr?.message ?? "", /duplicate/i);
 

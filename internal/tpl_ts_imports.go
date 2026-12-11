@@ -71,6 +71,7 @@ func enumImportNames(typeName string) []string {
 		"IsAssignable" + typeName,
 		"IsDefault" + typeName,
 		"Normalize" + typeName,
+		"eq" + typeName + "Value",
 		"get" + typeName + "ListBody",
 		"set" + typeName + "ListBody",
 	}

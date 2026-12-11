@@ -216,6 +216,7 @@ func TestTsGeneratorWritesRecursiveMapCodec(t *testing.T) {
 	mapType := TplType{Kind: TplKindMap, Key: &textType, Value: &u32Type}
 	nestedType := TplType{Kind: TplKindMap, Key: &statusType, Value: &listType}
 	structMapType := TplType{Kind: TplKindMap, Key: &textType, Value: &itemType}
+	enumMapType := TplType{Kind: TplKindMap, Key: &textType, Value: &statusType}
 	schema := &TplSchema{
 		Enums: []TplEnum{{Name: "status", Children: []TplEnumChild{{ID: 0, Name: "unknown"}, {ID: 1, Name: "ready"}}}},
 		Structs: []TplStruct{
@@ -224,6 +225,7 @@ func TestTsGeneratorWritesRecursiveMapCodec(t *testing.T) {
 				{Name: "counts", Type: mapType},
 				{Name: "nested", Type: nestedType},
 				{Name: "items", Type: structMapType},
+				{Name: "statuses", Type: enumMapType},
 			}},
 		},
 		Apis: []TplApi{{Name: "map_echo", Args: []TplApiArg{{Name: "values", Type: nestedType}}, Result: mapType}},
@@ -233,7 +235,7 @@ func TestTsGeneratorWritesRecursiveMapCodec(t *testing.T) {
 	}
 	sbDir := filepath.Join(tmpDir, "sb")
 	structText := mustReadFile(t, filepath.Join(sbDir, "struct_inventory.ts"))
-	assertContains(t, structText, "const inventoryHeaderWidths = [2, 2, 2] as const;")
+	assertContains(t, structText, "const inventoryHeaderWidths = [2, 2, 2, 2] as const;")
 	assertContains(t, structText, "Map<string, number>")
 	assertContains(t, structText, "Map<Status, number[]>")
 	assertContains(t, structText, "new Map()")
@@ -242,6 +244,9 @@ func TestTsGeneratorWritesRecursiveMapCodec(t *testing.T) {
 	assertContains(t, mapRuntimeText, "setMapBody")
 	assertContains(t, mapRuntimeText, "getMapBody")
 	assertContains(t, structText, "rm.mapField")
+	assertContains(t, structText, "eqItem(left as any, right as any)")
+	assertContains(t, structText, "eqStatusValue(left as any, right as any)")
+	assertContains(t, structText, "rt.eqList(left as any[], right as any[]")
 	rpcText := mustReadFile(t, filepath.Join(sbDir, "rpc.ts"))
 	assertContains(t, rpcText, "Map<Status, number[]>")
 	assertContains(t, rpcText, "Map<string, number>")

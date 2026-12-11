@@ -18,6 +18,30 @@ func (g *TsGenerator) tsMapGetCallback(t TplType) string {
 	return fmt.Sprintf("(buf) => %s", g.tsMapGetValue(t, "buf"))
 }
 
+func (g *TsGenerator) tsMapEqCallback(t TplType) string {
+	return fmt.Sprintf("(left, right) => %s", g.tsMapEqExpr(t, "left", "right"))
+}
+
+func (g *TsGenerator) tsMapEqExpr(t TplType, left, right string) string {
+	switch {
+	case t.Kind == TplKindMap && t.Key != nil && t.Value != nil:
+		value := g.tsMapEqExpr(*t.Value, "value", right+".get(key)!")
+		return fmt.Sprintf("%s instanceof Map && %s instanceof Map && %s.size === %s.size && Array.from(%s).every(([key, value]) => %s.has(key) && (%s))", left, right, left, right, left, right, value)
+	case isTplList(t):
+		element := tplElement(t)
+		itemEq := g.tsMapEqExpr(element, "leftItem", "rightItem")
+		return fmt.Sprintf("rt.isArrayValue(%s) && rt.isArrayValue(%s) && rt.eqList(%s as any[], %s as any[], (leftItem, rightItem) => %s)", left, right, left, right, itemEq)
+	case t.Kind == TplKindEnum:
+		return fmt.Sprintf("eq%sValue(%s as any, %s as any)", PascalCase(t.Name), left, right)
+	case t.Kind == TplKindStruct:
+		return fmt.Sprintf("eq%s(%s as any, %s as any)", PascalCase(t.Name), left, right)
+	case t.Kind == TplKindBase:
+		return fmt.Sprintf("%s(%s as any, %s as any)", g.primitiveEq(t.Name), left, right)
+	default:
+		return "false"
+	}
+}
+
 func (g *TsGenerator) tsMapSetValue(t TplType, buf, value string) string {
 	switch {
 	case t.Kind == TplKindMap && t.Key != nil && t.Value != nil:

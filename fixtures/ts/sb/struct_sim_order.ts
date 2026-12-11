@@ -1,6 +1,6 @@
 import * as rt from "./runtime_core.ts"
 import * as rm from "./runtime_meta.ts"
-import { DefaultOrderStatus, IsAssignableOrderStatus, IsDefaultOrderStatus, IsOrderStatus, NormalizeOrderStatus, OrderStatus, getOrderStatusListBody, setOrderStatusListBody } from "./enum.ts"
+import { DefaultOrderStatus, IsAssignableOrderStatus, IsDefaultOrderStatus, IsOrderStatus, NormalizeOrderStatus, OrderStatus, eqOrderStatusValue, getOrderStatusListBody, setOrderStatusListBody } from "./enum.ts"
 
 export interface SimOrder extends rt.Serializable, rt.Deserializable {
     id: number;
