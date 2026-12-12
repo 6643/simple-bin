@@ -5,6 +5,20 @@ type StructField[T any] struct {
 	Equal    func(*T, *T) bool
 }
 
+func NullableField[T any, V any](label string, get func(*T) V, isNil func(V) bool, isDefault func(V) bool, validate func(V) error, equal func(V, V) bool) StructField[T] {
+	return StructField[T]{
+		Label: label,
+		IsZero: func(value *T) bool { current := get(value); return !isNil(current) && isDefault(current) },
+		Validate: func(value *T) error { current := get(value); if isNil(current) { return nil }; return validate(current) },
+		Equal: func(left, right *T) bool {
+			leftValue, rightValue := get(left), get(right)
+			leftNil, rightNil := isNil(leftValue), isNil(rightValue)
+			if leftNil || rightNil { return leftNil && rightNil }
+			return equal(leftValue, rightValue)
+		},
+	}
+}
+
 type StructMeta[T any] struct {
 	Fields []StructField[T]
 }
@@ -82,7 +96,7 @@ func TextField[T any](label string, get func(*T) string) StructField[T] {
 		Label:  label,
 		IsZero: func(value *T) bool { return get(value) == "" },
 		Validate: func(value *T) error {
-			_, err := TextState(len(get(value)))
+			_, err := SizeText(get(value))
 			return err
 		},
 		Equal: func(left, right *T) bool { return get(left) == get(right) },
@@ -94,7 +108,7 @@ func BinField[T any](label string, get func(*T) []byte) StructField[T] {
 		Label:  label,
 		IsZero: func(value *T) bool { return len(get(value)) == 0 },
 		Validate: func(value *T) error {
-			_, err := BinState(len(get(value)))
+			_, err := SizeBin(get(value))
 			return err
 		},
 		Equal: func(left, right *T) bool { return bytes.Equal(get(left), get(right)) },

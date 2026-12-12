@@ -2,24 +2,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { Buffer, getU8, setU8 } from "./runtime_base.ts";
-import { getBin, setBin, binState } from "./runtime_bin.ts";
+import { getBin, setBin } from "./runtime_bin.ts";
 import { getMapBody, setMapBody, sizeMapBody } from "./runtime_map.ts";
-import { getText, setText, textState } from "./runtime_text.ts";
+import { getText, setText } from "./runtime_text.ts";
 
 const encodeTextKey = (value: string): [Uint8Array, Error | undefined] => {
     const buf = new Buffer();
-    const [state, err] = textState(value);
-    if (err !== null) return [new Uint8Array(), err];
-    const stateErr = setU8(buf, state);
-    if (stateErr !== null) return [new Uint8Array(), stateErr];
-    const valueErr = setText(buf, state, value);
+    const valueErr = setText(buf, value);
     return [buf.bytes, valueErr === null ? undefined : valueErr];
 };
 
 const getTextKey = (buf: Buffer): [string, Error | undefined] => {
-    const [state, stateErr] = getU8(buf);
-    if (stateErr !== null) return ["", stateErr];
-    const [value, valueErr] = getText(buf, state);
+    const [value, valueErr] = getText(buf);
     return [value, valueErr === null ? undefined : valueErr];
 };
 
@@ -40,18 +34,12 @@ const setU8Value = (buf: Buffer, value: number): Error | undefined => {
 };
 
 const setBinary = (buf: Buffer, value: Uint8Array): Error | undefined => {
-    const [state, stateErr] = binState(value.byteLength);
-    if (stateErr !== null) return stateErr;
-    const stateWriteErr = setU8(buf, state);
-    if (stateWriteErr !== null) return stateWriteErr;
-    const valueErr = setBin(buf, state, value);
+    const valueErr = setBin(buf, value);
     return valueErr === null ? undefined : valueErr;
 };
 
 const getBinary = (buf: Buffer): [Uint8Array, Error | undefined] => {
-    const [state, stateErr] = getU8(buf);
-    if (stateErr !== null) return [new Uint8Array(), stateErr];
-    const [value, valueErr] = getBin(buf, state);
+    const [value, valueErr] = getBin(buf);
     return [value, valueErr === null ? undefined : valueErr];
 };
 
@@ -74,16 +62,11 @@ test("map body round trips text and binary values", () => {
     const textValues = new Map([["hello", "world"]]);
     const textBuf = new Buffer();
     assert.equal(setMapBody(textBuf, textValues, encodeTextKey, (buf, value) => {
-        const [state, err] = textState(value);
-        if (err !== null) return err;
-        const stateErr = setU8(buf, state);
-        return stateErr === null ? (setText(buf, state, value) ?? undefined) : stateErr;
+        return setText(buf, value) ?? undefined;
     }), undefined);
     const [textCount] = getU8(textBuf);
     const textDecoded = getMapBody(textBuf, textCount, getTextKey, (buf) => {
-        const [state, err] = getU8(buf);
-        if (err !== null) return ["", err];
-        const [value, valueErr] = getText(buf, state);
+        const [value, valueErr] = getText(buf);
         return [value, valueErr === null ? undefined : valueErr];
     });
     assert.deepEqual([...textDecoded[0]], [["hello", "world"]]);
@@ -176,4 +159,33 @@ test("map body reports truncated input", () => {
     const [values, err] = getMapBody(truncated, 1, getTextKey, getU8Value);
     assert.equal(values.size, 0);
     assert.ok(err);
+});
+
+test("empty maps have no body and zero-count bodies are rejected", () => {
+    const buf = new Buffer();
+    assert.equal(setMapBody(buf, new Map(), encodeU8, setU8Value), undefined);
+    assert.deepEqual(buf.bytes, new Uint8Array());
+
+    const [, err] = getMapBody(new Buffer(), 0, getU8Value, getU8Value);
+    assert.match(err?.message ?? "", /count/i);
+});
+
+test("text and bin use fixed u16 lengths including empty values", () => {
+    for (const [value, expected] of [["", [0, 0]], ["a", [1, 0, 97]]] as const) {
+        const buf = new Buffer();
+        assert.equal(setText(buf, value), null);
+        assert.deepEqual([...buf.bytes], expected);
+        assert.deepEqual(getText(buf), [value, null]);
+    }
+
+    const emptyBin = new Buffer();
+    assert.equal(setBin(emptyBin, new Uint8Array()), null);
+    assert.deepEqual([...emptyBin.bytes], [0, 0]);
+    assert.deepEqual(getBin(emptyBin), [new Uint8Array(), null]);
+
+    const largeBin = new Buffer();
+    const bytes = new Uint8Array(256);
+    assert.equal(setBin(largeBin, bytes), null);
+    assert.deepEqual([...largeBin.bytes.subarray(0, 2)], [0, 1]);
+    assert.deepEqual(getBin(largeBin), [bytes, null]);
 });

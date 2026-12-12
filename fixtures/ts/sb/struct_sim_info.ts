@@ -12,7 +12,7 @@ export interface SimInfo extends rt.Serializable, rt.Deserializable {
     zip: Uint8Array;
 }
 
-const simInfoHeaderWidths = [1, 2, 2, 1, 1, 1, 1, 2] as const;
+const simInfoHeaderWidths = [1, 0, 0, 1, 1, 1, 1, 0] as const;
 
 const simInfoMeta = rm.defineStruct<SimInfo>({
     name: "SimInfo",

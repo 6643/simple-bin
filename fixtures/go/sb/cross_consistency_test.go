@@ -288,6 +288,23 @@ func buildCrossWireCases() []crossWireCase {
 			Binaries:  map[string][]byte{"payload": {1, 2, 3}},
 			Operators: map[string]SimOperator{"primary": SimOperatorYd},
 		}, SetMapFixture, ReadMapFixture, EqMapFixture),
+		structWireCase("struct.nullableFixture.null", "struct.nullableFixture", &NullableFixture{}, SetNullableFixture, ReadNullableFixture, EqNullableFixture),
+		structWireCase("struct.nullableFixture.values", "struct.nullableFixture", &NullableFixture{
+			Scalar: ptrValue(uint32(0)),
+			Status: ptrValue(SimOperatorZz),
+			Info:   &SimInfo{Id: 7, Title: "nullable"},
+			Items:  []*uint32{nil, ptrValue(uint32(0)), ptrValue(uint32(9))},
+			Values: map[string]*uint32{"z": nil, "aa": ptrValue(uint32(0))},
+			Titles: map[string]string{"empty": ""},
+		}, SetNullableFixture, ReadNullableFixture, EqNullableFixture),
+		nullableU32WireCase("api.nullable.echo.req.null", nil),
+		nullableU32WireCase("api.nullable.echo.req.default", ptrValue(uint32(0))),
+		nullableU32WireCase("api.nullable.echo.resp.null", nil),
+		nullableU32WireCase("api.nullable.echo.resp.default", ptrValue(uint32(0))),
+		nullableEchoRequestWireCase("api.nullable.echo.req.map_null", nil, nil),
+		nullableEchoRequestWireCase("api.nullable.echo.req.map_values", ptrValue(uint32(0)), map[string]uint32{"z": 9, "aa": 0}),
+		nullableMapTextWireCase("api.nullable.echo_empty.map_null", nil),
+		nullableMapTextWireCase("api.nullable.echo_empty.map_values", map[string]string{"z": "last", "aa": "first"}),
 		mapTextU32WireCase("api.map.echo.req", map[string]uint32{"z": 9, "a": 1, "中": 3}),
 		mapTextU32WireCase("api.map.echo.req.empty", map[string]uint32{}),
 		mapTextU32WireCase("api.map.echo.resp", map[string]uint32{"中": 3, "z": 9, "a": 1}),
@@ -328,7 +345,7 @@ func buildCrossWireRejectCases() []crossWireRejectCase {
 		{
 			name: "struct.mapFixture.duplicate_key",
 			kind: "struct.mapFixture",
-			hex:  "4000020101610100000001016102000000",
+			hex:  "4000020100610100000001006102000000",
 			verifyLocal: func(data []byte) error {
 				_, err := ReadMapFixture(bytes.NewBuffer(data))
 				return err
@@ -338,12 +355,12 @@ func buildCrossWireRejectCases() []crossWireRejectCase {
 		{
 			name: "struct.simInfo.non_zero_padding",
 			kind: "struct.simInfo",
-			hex:  "0010",
+			hex:  "01",
 			verifyLocal: func(data []byte) error {
 				_, err := ReadSimInfo(bytes.NewBuffer(data))
 				return err
 			},
-			wantContains: "SimInfo header padding bit 0 is not zero",
+			wantContains: "SimInfo header padding bit",
 		},
 		{
 			name: "struct.recharge.illegal_list_state",
@@ -356,19 +373,15 @@ func buildCrossWireRejectCases() []crossWireRejectCase {
 			wantContains: "struct.recharge.illegal_list_state decode: get Recharge Type: list count state 2 is illegal",
 		},
 		{
-			name: "api.get_bin.resp.non_canonical_u16",
+			name: "api.get_bin.resp.truncated",
 			kind: "api.get_bin.resp",
-			hex:  "020300090807",
+			hex:  "03000908",
 			verifyLocal: func(data []byte) error {
 				buf := bytes.NewBuffer(data)
-				state, err := GetU8(buf)
-				if err != nil {
-					return err
-				}
-				_, err = GetBinInto(buf, state, nil)
+				_, err := GetBinInto(buf, nil)
 				return err
 			},
-			wantContains: "api.get_bin.resp.non_canonical_u16 decode body: bin state 2 is not canonical for length 3",
+			wantContains: "not enough data",
 		},
 	}
 }
@@ -712,14 +725,7 @@ func mapTextU32WireCase(name string, value map[string]uint32) crossWireCase {
 			}
 			err = SetMapBody(&buf, value, func(key string) ([]byte, error) {
 				var keyBuf bytes.Buffer
-				keyState, err := TextState(len(key))
-				if err != nil {
-					return nil, err
-				}
-				if err := SetU8(&keyBuf, keyState); err != nil {
-					return nil, err
-				}
-				if err := SetText(&keyBuf, keyState, key); err != nil {
+				if err := SetText(&keyBuf, key); err != nil {
 					return nil, err
 				}
 				return keyBuf.Bytes(), nil
@@ -752,11 +758,7 @@ func mapTextU32WireCase(name string, value map[string]uint32) crossWireCase {
 			got := make(map[string]uint32, count)
 			if count > 0 {
 				got, err = GetMapBody(buf, count, func(buf *bytes.Buffer) (string, error) {
-					keyState, err := GetU8(buf)
-					if err != nil {
-						return "", err
-					}
-					return GetText(buf, keyState)
+					return GetText(buf)
 				}, GetU32)
 				if err != nil {
 					return err
@@ -779,14 +781,7 @@ func mapTextU32WireCase(name string, value map[string]uint32) crossWireCase {
 			if reState != 0 {
 				if err := SetMapBody(&re, got, func(key string) ([]byte, error) {
 					var keyBuf bytes.Buffer
-					keyState, err := TextState(len(key))
-					if err != nil {
-						return nil, err
-					}
-					if err := SetU8(&keyBuf, keyState); err != nil {
-						return nil, err
-					}
-					if err := SetText(&keyBuf, keyState, key); err != nil {
+					if err := SetText(&keyBuf, key); err != nil {
 						return nil, err
 					}
 					return keyBuf.Bytes(), nil
@@ -796,6 +791,132 @@ func mapTextU32WireCase(name string, value map[string]uint32) crossWireCase {
 			}
 			if !bytes.Equal(data, re.Bytes()) {
 				return fmt.Errorf("re-encoded bytes mismatch")
+			}
+			return nil
+		},
+	}
+}
+
+func ptrValue[T any](value T) *T { return &value }
+
+func nullableU32WireCase(name string, value *uint32) crossWireCase {
+	return crossWireCase{
+		name: name,
+		kind: "api.nullable.u32",
+		encode: func() ([]byte, error) {
+			var buf bytes.Buffer
+			if value == nil {
+				if err := SetU8(&buf, 0x80); err != nil {
+					return nil, err
+				}
+			} else {
+				if err := SetU8(&buf, 0); err != nil {
+					return nil, err
+				}
+				if err := SetU32(&buf, *value); err != nil {
+					return nil, err
+				}
+			}
+			return bytes.Clone(buf.Bytes()), nil
+		},
+		verify: func(data []byte) error {
+			var want bytes.Buffer
+			if value == nil {
+				_ = SetU8(&want, 0x80)
+			} else {
+				_ = SetU8(&want, 0)
+				_ = SetU32(&want, *value)
+			}
+			if !bytes.Equal(data, want.Bytes()) {
+				return fmt.Errorf("direct nullable u32 bytes mismatch")
+			}
+			return nil
+		},
+	}
+}
+
+func nullableEchoRequestWireCase(name string, value *uint32, values map[string]uint32) crossWireCase {
+	return crossWireCase{
+		name: name,
+		kind: "api.nullable.echo.req",
+		encode: func() ([]byte, error) {
+			var buf bytes.Buffer
+			if value == nil {
+				if err := SetU8(&buf, 0x80); err != nil {
+					return nil, err
+				}
+			} else {
+				if err := SetU8(&buf, 0); err != nil {
+					return nil, err
+				}
+				if err := SetU32(&buf, *value); err != nil {
+					return nil, err
+				}
+			}
+			mapBytes, err := mapTextU32WireCase("map", values).encode()
+			if err != nil {
+				return nil, err
+			}
+			buf.Write(mapBytes)
+			return bytes.Clone(buf.Bytes()), nil
+		},
+		verify: func(data []byte) error {
+			var want bytes.Buffer
+			if value == nil {
+				_ = SetU8(&want, 0x80)
+			} else {
+				_ = SetU8(&want, 0)
+				_ = SetU32(&want, *value)
+			}
+			mapBytes, err := mapTextU32WireCase("map", values).encode()
+			if err != nil {
+				return err
+			}
+			want.Write(mapBytes)
+			if !bytes.Equal(data, want.Bytes()) {
+				return fmt.Errorf("nullable API request bytes mismatch")
+			}
+			return nil
+		},
+	}
+}
+
+func nullableMapTextWireCase(name string, values map[string]string) crossWireCase {
+	return crossWireCase{
+		name: name,
+		kind: "api.nullable.map.text",
+		encode: func() ([]byte, error) {
+			state, err := ListCountState(len(values))
+			if err != nil {
+				return nil, err
+			}
+			var buf bytes.Buffer
+			if err := SetU8(&buf, state); err != nil {
+				return nil, err
+			}
+			if state != 0 {
+				err = SetMapBody(&buf, values, func(key string) ([]byte, error) {
+					var keyBuf bytes.Buffer
+					if err := SetText(&keyBuf, key); err != nil {
+						return nil, err
+					}
+					return keyBuf.Bytes(), nil
+				}, func(buf *bytes.Buffer, item string) error {
+					return SetText(buf, item)
+				})
+				if err != nil {
+					return nil, err
+				}
+			}
+			return bytes.Clone(buf.Bytes()), nil
+		},
+		verify: func(data []byte) error {
+			encoded, err := nullableMapTextWireCase(name, values).encode()
+			if err != nil {
+				return err
+			}
+			if !bytes.Equal(data, encoded) {
+				return fmt.Errorf("nullable API map bytes mismatch")
 			}
 			return nil
 		},
@@ -957,26 +1078,15 @@ func binRespWireCase(name string, kind string, value []byte) crossWireCase {
 		name: name,
 		kind: kind,
 		encode: func() ([]byte, error) {
-			state, err := BinState(len(value))
-			if err != nil {
-				return nil, err
-			}
 			var buf bytes.Buffer
-			if err := SetU8(&buf, state); err != nil {
-				return nil, err
-			}
-			if err := SetBin(&buf, state, value); err != nil {
+			if err := SetBin(&buf, value); err != nil {
 				return nil, err
 			}
 			return bytes.Clone(buf.Bytes()), nil
 		},
 		verify: func(data []byte) error {
 			buf := bytes.NewBuffer(data)
-			state, err := GetU8(buf)
-			if err != nil {
-				return err
-			}
-			got, err := GetBinInto(buf, state, nil)
+			got, err := GetBinInto(buf, nil)
 			if err != nil {
 				return err
 			}
@@ -986,18 +1096,8 @@ func binRespWireCase(name string, kind string, value []byte) crossWireCase {
 			if !bytes.Equal(got, value) {
 				return fmt.Errorf("decoded value mismatch")
 			}
-			canonical, err := BinState(len(got))
-			if err != nil {
-				return err
-			}
-			if state != canonical {
-				return fmt.Errorf("non-canonical bin state: got %d want %d", state, canonical)
-			}
 			var re bytes.Buffer
-			if err := SetU8(&re, canonical); err != nil {
-				return err
-			}
-			if err := SetBin(&re, canonical, got); err != nil {
+			if err := SetBin(&re, got); err != nil {
 				return err
 			}
 			if !bytes.Equal(data, re.Bytes()) {

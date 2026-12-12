@@ -53,7 +53,7 @@ export interface Sim extends rt.Serializable, rt.Deserializable {
     snapshot: string[];
 }
 
-const simHeaderWidths = [1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2] as const;
+const simHeaderWidths = [1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 0, 0, 0, 2, 2, 2] as const;
 
 const simMeta = rm.defineStruct<Sim>({
     name: "Sim",

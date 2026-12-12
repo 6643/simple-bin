@@ -1,6 +1,8 @@
 # Changelog
 
 ## [2026-12-12 00:00:00] [type: feat] [scope: schema,protocol,fixtures,docs]
+- [补充 nullable 协议契约: 固定 `u16` text/bin 长度与 bin 65535 字节上限, 标明 struct/list/map/API nullable bitmap 顺序、empty-like null 归一化和 padding 校验]
+- [新增 `NullableFixture` 及 nullable scalar/enum/struct 字段、scalar list 元素、scalar/empty-like map 值和 nullable direct API 示例]
 - [新增递归 `list<T>` 与 `map<K, V>` schema 类型, map key 限定为 bool、整数、text 或 enum]
 - [定义 map 按规范化 key 编码字节升序输出, 拒绝归一化碰撞和重复 wire key, 元素上限为 255]
 - [迁移 active schema 与协议文档, 增加 Go/TypeScript fixture 与跨语言 wire 验证]

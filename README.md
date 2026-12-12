@@ -21,7 +21,7 @@ sb 当前生成的序列化格式有几个核心特征:
 
 - 固定 schema, 通过代码生成完成 Go 与 TypeScript 的强类型编解码.
 - 数值类型使用固定宽度的小端编码.
-- `text`、`bin`、`list<T>` 和 `map<K, V>` 使用紧凑变长编码, 不携带字段名.
+- `text` 和 `bin` 使用 `u16` 长度前缀, `list<T>` 和 `map<K, V>` 使用紧凑计数编码, 不携带字段名.
 - 结构体字段顺序就是 wire format, 当前没有 `field id`.
 
 如果把问题收敛成“为什么选 `sb`, 而不是其他常见序列化”, 核心取舍其实很直接:
@@ -84,10 +84,22 @@ go build -o sb
 - 行内空白只支持 `space` 和 `tab`
 - 换行只支持 `\n` 或 `\r\n`
 - 字符串只支持双引号 `"..."`
-- `nil` 只允许作为 API 返回类型
+- bare `nil` 只允许作为 API 返回类型; `T | nil` 可在字段、容器元素/值和 API 类型中声明可空值
 - `list<nil>` 和 `map<K, nil>` 非法
 - `list<T>` 与 `map<K, V>` 可递归嵌套
 - map key 只允许 `bool`、整数、`text` 或已声明 enum
+
+可空值使用 `| nil` 声明. 标量、enum 和 struct 的 null 与默认值保留不同语义, `text`、`bin`、list 和 map 的 null 按空值处理.
+
+```sb
+Profile {
+    age u8 | nil
+    tags list<text | nil>
+    scores map<text, u32 | nil>
+}
+```
+
+各类 nullable bitmap、空值归一化和直接 API 值的 wire 规则见 [PROTOCOL.md](PROTOCOL.md).
 - 泛型尖括号与逗号周围允许空格、tab 和换行
 
 ### 3.3 注释规则
@@ -181,7 +193,7 @@ set_flag(enabled bool) => nil
 - 结构体字段注释必须写在字段前
 - API 名称只支持 `a` 或 `a.b`
 - API 不支持尾部注释
-- `nil` 只允许作为 API 返回类型
+- bare `nil` 只允许作为 API 返回类型; `T | nil` 用于声明可空字段、容器元素/值和 API 类型
 - `list<nil>` 和 `map<K, nil>` 非法
 
 ### 4.2 仍在语义阶段处理的规则
@@ -239,8 +251,8 @@ go run . -go ./out/go -ts ./out/ts -tag bson,json ./demo/all_rules.sb
 
 - 当前协议没有 `field id`, 字段顺序变更会直接改变 wire format
 - `enum` 不支持成员注释
-- `text` 仍按字节长度限制, 不是按字符数限制
-- `bin` 等变长字段的具体长度状态与上限以 `PROTOCOL.md` 和 runtime 实现为准, 默认 RPC 包体上限仍受运行时配置约束
+- `text` 按 UTF-8 字节数计长, `text` 与 `bin` 固定使用 `u16(len) + payload`, 单个值上限为 65,535 字节
+- 默认 RPC 包体上限仍受运行时配置约束
 
 ## 8. 维护约定
 

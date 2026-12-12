@@ -14,11 +14,12 @@ const (
 
 // IRType 是语义解析后的类型。
 type IRType struct {
-	Name    string
-	Kind    IRTypeKind
-	Element *IRType
-	Key     *IRType
-	Value   *IRType
+	Name     string
+	Kind     IRTypeKind
+	Element  *IRType
+	Key      *IRType
+	Value    *IRType
+	Nullable bool
 	// IsList is retained for source compatibility with older callers. New
 	// semantic nodes use Kind == IRKindList and Element.
 	IsList bool

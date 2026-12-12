@@ -23,7 +23,7 @@ export interface SimOrder extends rt.Serializable, rt.Deserializable {
     status: OrderStatus;
 }
 
-const simOrderHeaderWidths = [1, 1, 1, 2, 2, 2, 1, 2, 2, 1, 1] as const;
+const simOrderHeaderWidths = [1, 1, 1, 0, 0, 0, 1, 0, 0, 1, 1] as const;
 
 const simOrderMeta = rm.defineStruct<SimOrder>({
     name: "SimOrder",

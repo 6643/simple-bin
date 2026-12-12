@@ -292,14 +292,7 @@ func CallMapEcho(c *Client, ctx context.Context, values map[string]uint32) (resu
 			if state == 1 {
 				return SetMapBody(&buf, values, func(key string) ([]byte, error) {
 					var keyBuf bytes.Buffer
-					state, err := TextState(len(key))
-					if err != nil {
-						return nil, err
-					}
-					if err := SetU8(&keyBuf, state); err != nil {
-						return nil, err
-					}
-					if err := SetText(&keyBuf, state, key); err != nil {
+					if err := SetText(&keyBuf, key); err != nil {
 						return nil, err
 					}
 					return keyBuf.Bytes(), nil
@@ -335,13 +328,7 @@ func CallMapEcho(c *Client, ctx context.Context, values map[string]uint32) (resu
 			if count == 0 {
 				return nil, fmt.Errorf("non-empty map has zero count")
 			}
-			return GetMapBody(respBuf, int(count), func(keyBuf *bytes.Buffer) (string, error) {
-				state, err := GetU8(keyBuf)
-				if err != nil {
-					return "", err
-				}
-				return GetText(keyBuf, state)
-			}, func(valueBuf *bytes.Buffer) (uint32, error) { return GetU32(valueBuf) })
+			return GetMapBody(respBuf, int(count), func(keyBuf *bytes.Buffer) (string, error) { return GetText(keyBuf) }, func(valueBuf *bytes.Buffer) (uint32, error) { return GetU32(valueBuf) })
 		}()
 		if err != nil {
 			return result, RpcRespErr
@@ -381,13 +368,7 @@ func CallMapGetNested(c *Client, ctx context.Context) (result map[string][]map[u
 			if count == 0 {
 				return nil, fmt.Errorf("non-empty map has zero count")
 			}
-			return GetMapBody(respBuf, int(count), func(keyBuf *bytes.Buffer) (string, error) {
-				state, err := GetU8(keyBuf)
-				if err != nil {
-					return "", err
-				}
-				return GetText(keyBuf, state)
-			}, func(valueBuf *bytes.Buffer) ([]map[uint8]string, error) {
+			return GetMapBody(respBuf, int(count), func(keyBuf *bytes.Buffer) (string, error) { return GetText(keyBuf) }, func(valueBuf *bytes.Buffer) ([]map[uint8]string, error) {
 				state, err := GetU8(valueBuf)
 				if err != nil {
 					return nil, err
@@ -423,15 +404,147 @@ func CallMapGetNested(c *Client, ctx context.Context) (result map[string][]map[u
 					if count == 0 {
 						return nil, fmt.Errorf("non-empty map has zero count")
 					}
-					return GetMapBody(itemBuf, int(count), func(keyBuf *bytes.Buffer) (uint8, error) { return GetU8(keyBuf) }, func(valueBuf *bytes.Buffer) (string, error) {
-						state, err := GetU8(valueBuf)
-						if err != nil {
-							return "", err
-						}
-						return GetText(valueBuf, state)
-					})
+					return GetMapBody(itemBuf, int(count), func(keyBuf *bytes.Buffer) (uint8, error) { return GetU8(keyBuf) }, func(valueBuf *bytes.Buffer) (string, error) { return GetText(valueBuf) })
 				})
 			})
+		}()
+		if err != nil {
+			return result, RpcRespErr
+		}
+		result = value
+	}
+	if respBuf.Len() != 0 {
+		return result, RpcRespErr
+	}
+	return result, status
+}
+
+// CallNullableEcho Nullable direct API typed values
+func CallNullableEcho(c *Client, ctx context.Context, value *uint32, values map[string]uint32) (result *uint32, errCode RpcErrCode) {
+	var buf bytes.Buffer
+	{
+		if value == nil {
+			if err := SetU8(&buf, 0x80); err != nil {
+				return result, RpcReqErr
+			}
+		} else {
+			if err := SetU8(&buf, 0); err != nil {
+				return result, RpcReqErr
+			}
+			{
+				if err := SetU32(&buf, *value); err != nil {
+					return result, RpcReqErr
+				}
+			}
+		}
+	}
+	{
+		if err := func() error {
+			state, err := ListCountState(len(values))
+			if err != nil {
+				return err
+			}
+			if err := SetU8(&buf, state); err != nil {
+				return err
+			}
+			if state == 1 {
+				return SetMapBody(&buf, values, func(key string) ([]byte, error) {
+					var keyBuf bytes.Buffer
+					if err := SetText(&keyBuf, key); err != nil {
+						return nil, err
+					}
+					return keyBuf.Bytes(), nil
+				}, func(valueBuf *bytes.Buffer, value uint32) error { return SetU32(valueBuf, value) })
+			}
+			return nil
+		}(); err != nil {
+			return result, RpcReqErr
+		}
+	}
+
+	body, status := doClient(c, ctx, "/nullable.echo", buf.Bytes())
+	if status != RpcOk {
+		return result, status
+	}
+	respBuf := bytes.NewBuffer(body)
+	{
+		marker, err := GetU8(respBuf)
+		if err != nil {
+			return result, RpcRespErr
+		}
+		if marker == 0x80 {
+			result = nil
+		} else if marker != 0 {
+			return result, RpcRespErr
+		} else {
+			nullableDecoded := new(uint32)
+			{
+				value, err := GetU32(respBuf)
+				if err != nil {
+					return result, RpcRespErr
+				}
+				*nullableDecoded = value
+			}
+			result = nullableDecoded
+		}
+	}
+	if respBuf.Len() != 0 {
+		return result, RpcRespErr
+	}
+	return result, status
+}
+
+func CallNullableEchoEmpty(c *Client, ctx context.Context, values map[string]string) (result map[string]string, errCode RpcErrCode) {
+	var buf bytes.Buffer
+	{
+		if err := func() error {
+			state, err := ListCountState(len(values))
+			if err != nil {
+				return err
+			}
+			if err := SetU8(&buf, state); err != nil {
+				return err
+			}
+			if state == 1 {
+				return SetMapBody(&buf, values, func(key string) ([]byte, error) {
+					var keyBuf bytes.Buffer
+					if err := SetText(&keyBuf, key); err != nil {
+						return nil, err
+					}
+					return keyBuf.Bytes(), nil
+				}, func(valueBuf *bytes.Buffer, value string) error { return SetText(valueBuf, value) })
+			}
+			return nil
+		}(); err != nil {
+			return result, RpcReqErr
+		}
+	}
+
+	body, status := doClient(c, ctx, "/nullable.echo_empty", buf.Bytes())
+	if status != RpcOk {
+		return result, status
+	}
+	respBuf := bytes.NewBuffer(body)
+	{
+		value, err := func() (map[string]string, error) {
+			state, err := GetU8(respBuf)
+			if err != nil {
+				return nil, err
+			}
+			if state == 0 {
+				return nil, nil
+			}
+			if state != 1 {
+				return nil, fmt.Errorf("invalid map state: %d", state)
+			}
+			count, err := GetU8(respBuf)
+			if err != nil {
+				return nil, err
+			}
+			if count == 0 {
+				return nil, fmt.Errorf("non-empty map has zero count")
+			}
+			return GetMapBody(respBuf, int(count), func(keyBuf *bytes.Buffer) (string, error) { return GetText(keyBuf) }, func(valueBuf *bytes.Buffer) (string, error) { return GetText(valueBuf) })
 		}()
 		if err != nil {
 			return result, RpcRespErr
@@ -486,11 +599,7 @@ func CallGetBin(c *Client, ctx context.Context, page uint8) (result []byte, errC
 	}
 	respBuf := bytes.NewBuffer(body)
 	{
-		state, err := GetU8(respBuf)
-		if err != nil {
-			return result, RpcRespErr
-		}
-		value, err := GetBinInto(respBuf, state, nil)
+		value, err := GetBin(respBuf)
 		if err != nil {
 			return result, RpcRespErr
 		}

@@ -9,7 +9,7 @@ export interface RechargeA extends rt.Serializable, rt.Deserializable {
     id: number;
     type: OrderStatus[];
     phone: string[];
-    si: SimInfo | null;
+    si: SimInfo;
     aid: number;
 }
 
@@ -22,7 +22,7 @@ const rechargeAMeta = rm.defineStruct<RechargeA>({
         id: 0,
         type: [],
         phone: [],
-        si: null,
+        si: newSimInfo(),
         aid: 0,
     }) as any as RechargeA,
     fields: [
@@ -30,7 +30,7 @@ const rechargeAMeta = rm.defineStruct<RechargeA>({
         rm.scalarField<RechargeA, number>("id", "Id", 0, rt.getU32, rt.setU32, rt.eqU32),
         rm.defaultListField<RechargeA, OrderStatus>("type", "Type", DefaultOrderStatus, getOrderStatusListBody, setOrderStatusListBody, (item) => IsAssignableOrderStatus(item as any) ? undefined : new Error(`非法枚举值: ${item as any}`), (item) => IsDefaultOrderStatus(item as any), (left, right) => NormalizeOrderStatus(left as any) === NormalizeOrderStatus(right as any)),
         rm.textListField<RechargeA>("phone", "Phone"),
-        rm.structField<RechargeA, SimInfo>("si", "Si", isZeroSimInfo, readSimInfo, setSimInfo, validateSimInfo, eqSimInfo),
+        rm.structField<RechargeA, SimInfo>("si", "Si", newSimInfo, isZeroSimInfo, readSimInfo, setSimInfo, validateSimInfo, eqSimInfo),
         rm.scalarField<RechargeA, number>("aid", "Aid", 0, rt.getU32, rt.setU32, rt.eqU32),
     ],
 });

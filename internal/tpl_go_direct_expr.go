@@ -3,6 +3,23 @@ package internal
 import "fmt"
 
 func (g *GoGenerator) directRead(w *sourceWriter, t TplType, target, bufVar, onErr string) {
+	if needsNullBitmap(t) {
+		w.Line("\t{")
+		w.Linef("\t\tmarker, err := GetU8(%s)", bufVar)
+		w.Linef("\t\tif err != nil { %s }", onErr)
+		w.Linef("\t\tif marker == 0x80 { %s = nil } else if marker != 0 { %s } else {", target, onErr)
+		plain := nullablePlain(t)
+		if t.Kind == TplKindStruct {
+			g.directRead(w, plain, target, bufVar, onErr)
+		} else {
+			w.Linef("\t\t\tnullableDecoded := new(%s)", g.getGoType(plain))
+			g.directRead(w, plain, "*nullableDecoded", bufVar, onErr)
+			w.Linef("\t\t\t%s = nullableDecoded", target)
+		}
+		w.Line("\t\t}")
+		w.Line("\t}")
+		return
+	}
 	w.Line("\t{")
 	switch {
 	case t.Name == "bool" && !isTplList(t):
@@ -11,15 +28,11 @@ func (g *GoGenerator) directRead(w *sourceWriter, t TplType, target, bufVar, onE
 		w.Linef("\t\tif value > 1 { %s }", onErr)
 		w.Linef("\t\t%s = value != 0", target)
 	case t.Kind == TplKindBase && !isTplList(t) && t.Name == "text":
-		w.Linef("\t\tstate, err := GetU8(%s)", bufVar)
-		w.Linef("\t\tif err != nil { %s }", onErr)
-		w.Linef("\t\tvalue, err := GetText(%s, state)", bufVar)
+		w.Linef("\t\tvalue, err := GetText(%s)", bufVar)
 		w.Linef("\t\tif err != nil { %s }", onErr)
 		w.Linef("\t\t%s = value", target)
 	case t.Kind == TplKindBase && !isTplList(t) && t.Name == "bin":
-		w.Linef("\t\tstate, err := GetU8(%s)", bufVar)
-		w.Linef("\t\tif err != nil { %s }", onErr)
-		w.Linef("\t\tvalue, err := GetBinInto(%s, state, nil)", bufVar)
+		w.Linef("\t\tvalue, err := GetBin(%s)", bufVar)
 		w.Linef("\t\tif err != nil { %s }", onErr)
 		w.Linef("\t\t%s = value", target)
 	case isTplList(t):
@@ -59,22 +72,31 @@ func (g *GoGenerator) directRead(w *sourceWriter, t TplType, target, bufVar, onE
 }
 
 func (g *GoGenerator) directWrite(w *sourceWriter, t TplType, ref, bufVar, onErr string) {
+	if needsNullBitmap(t) {
+		w.Line("\t{")
+		w.Linef("\t\tif %s == nil {", ref)
+		w.Linef("\t\t\tif err := SetU8(%s, 0x80); err != nil { %s }", bufVar, onErr)
+		w.Line("\t\t} else {")
+		w.Linef("\t\t\tif err := SetU8(%s, 0); err != nil { %s }", bufVar, onErr)
+		plainRef := ref
+		if t.Kind != TplKindStruct {
+			plainRef = "*" + ref
+		}
+		g.directWrite(w, nullablePlain(t), plainRef, bufVar, onErr)
+		w.Line("\t\t}")
+		w.Line("\t}")
+		return
+	}
 	w.Line("\t{")
 	switch {
 	case t.Name == "bool" && !isTplList(t):
-		w.Line("\t\tvar value uint8")
-		w.Linef("\t\tif %s { value = 1 }", ref)
-		w.Linef("\t\tif err := SetU8(%s, value); err != nil { %s }", bufVar, onErr)
+		w.Line("\t\tvar encodedBool uint8")
+		w.Linef("\t\tif %s { encodedBool = 1 }", ref)
+		w.Linef("\t\tif err := SetU8(%s, encodedBool); err != nil { %s }", bufVar, onErr)
 	case t.Kind == TplKindBase && !isTplList(t) && t.Name == "text":
-		w.Linef("\t\tstate, err := TextState(len(%s))", ref)
-		w.Linef("\t\tif err != nil { %s }", onErr)
-		w.Linef("\t\tif err := SetU8(%s, state); err != nil { %s }", bufVar, onErr)
-		w.Linef("\t\tif err := SetText(%s, state, %s); err != nil { %s }", bufVar, ref, onErr)
+		w.Linef("\t\tif err := SetText(%s, %s); err != nil { %s }", bufVar, ref, onErr)
 	case t.Kind == TplKindBase && !isTplList(t) && t.Name == "bin":
-		w.Linef("\t\tstate, err := BinState(len(%s))", ref)
-		w.Linef("\t\tif err != nil { %s }", onErr)
-		w.Linef("\t\tif err := SetU8(%s, state); err != nil { %s }", bufVar, onErr)
-		w.Linef("\t\tif err := SetBin(%s, state, %s); err != nil { %s }", bufVar, ref, onErr)
+		w.Linef("\t\tif err := SetBin(%s, %s); err != nil { %s }", bufVar, ref, onErr)
 	case isTplList(t):
 		if t.Kind == TplKindList && t.Element != nil && (t.Element.Kind == TplKindMap || t.Element.Kind == TplKindList) {
 			w.Linef("\t\tif err := func() error { %s }(); err != nil { %s }", g.mapSetBody(t, bufVar, ref), onErr)
@@ -99,6 +121,11 @@ func (g *GoGenerator) directWrite(w *sourceWriter, t TplType, ref, bufVar, onErr
 }
 
 func (g *GoGenerator) directListGetExpr(t TplType, stateVar, bufVar string) string {
+	elem := tplElement(t)
+	if needsNullBitmap(elem) {
+		return fmt.Sprintf("GetNullableList(%s, %s, func(itemBuf *bytes.Buffer) (%s, error) { %s }, func() %s { return nil })", bufVar, stateVar, g.getGoType(elem), g.nullableListGoGetBody(nullablePlain(elem), "itemBuf"), g.getGoType(elem))
+	}
+	t = elem
 	switch {
 	case t.Name == "bool":
 		return fmt.Sprintf("GetBoolListInto(%s, %s, nil)", bufVar, stateVar)
@@ -117,6 +144,12 @@ func (g *GoGenerator) directListGetExpr(t TplType, stateVar, bufVar string) stri
 }
 
 func (g *GoGenerator) directListSetExpr(t TplType, ref, stateVar, bufVar string) string {
+	elem := tplElement(t)
+	if needsNullBitmap(elem) {
+		itemRef := nullableListValueRef(elem, "item")
+		return fmt.Sprintf("SetNullableList(%s, %s, %s, func(item %s) bool { return item == nil }, func(item %s) (int, error) { %s }, func(itemBuf *bytes.Buffer, item %s) error { %s })", bufVar, stateVar, ref, g.getGoType(elem), g.getGoType(elem), g.mapValueSizeBody(nullablePlain(elem), itemRef), g.getGoType(elem), g.mapSetBody(nullablePlain(elem), "itemBuf", itemRef))
+	}
+	t = elem
 	switch {
 	case t.Name == "bool":
 		return fmt.Sprintf("SetBoolList(%s, %s, %s)", bufVar, stateVar, ref)

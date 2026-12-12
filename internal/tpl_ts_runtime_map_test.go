@@ -18,10 +18,11 @@ func TestTsRuntimeMapBodyBehavior(t *testing.T) {
 	}
 	dir := t.TempDir()
 	for name, source := range map[string]string{
-		"runtime_base.ts": renderTsRuntimeBaseSource(),
-		"runtime_bin.ts":  renderTsRuntimeBinSource(),
-		"runtime_text.ts": renderTsRuntimeTextSource(),
-		"runtime_map.ts":  renderTsRuntimeMapSource(),
+		"runtime_base.ts":   renderTsRuntimeBaseSource(),
+		"runtime_header.ts": renderTsRuntimeHeaderSource(),
+		"runtime_bin.ts":    renderTsRuntimeBinSource(),
+		"runtime_text.ts":   renderTsRuntimeTextSource(),
+		"runtime_map.ts":    renderTsRuntimeMapSource(),
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(source), 0o644); err != nil {
 			t.Fatalf("write %s failed: %v", name, err)
@@ -54,25 +55,34 @@ func TestTsGeneratedMapCodecsRunInNode(t *testing.T) {
 	text := TplType{Name: "text", Kind: TplKindBase}
 	u32 := TplType{Name: "u32", Kind: TplKindBase}
 	bin := TplType{Name: "bin", Kind: TplKindBase}
+	boolType := TplType{Name: "bool", Kind: TplKindBase}
 	item := TplType{Name: "item", Kind: TplKindStruct}
 	list := TplType{Kind: TplKindList, Element: &u32}
+	boolList := TplType{Kind: TplKindList, Element: &boolType}
+	textList := TplType{Kind: TplKindList, Element: &text}
+	binList := TplType{Kind: TplKindList, Element: &bin}
 	counts := TplType{Kind: TplKindMap, Key: &text, Value: &u32}
 	titles := TplType{Kind: TplKindMap, Key: &text, Value: &text}
 	blobs := TplType{Kind: TplKindMap, Key: &text, Value: &bin}
 	nested := TplType{Kind: TplKindMap, Key: &text, Value: &list}
 	deep := TplType{Kind: TplKindMap, Key: &text, Value: &counts}
 	items := TplType{Kind: TplKindMap, Key: &text, Value: &item}
+	boolLists := TplType{Kind: TplKindMap, Key: &text, Value: &boolList}
+	textLists := TplType{Kind: TplKindMap, Key: &text, Value: &textList}
+	binLists := TplType{Kind: TplKindMap, Key: &text, Value: &binList}
 	schema := &TplSchema{
 		Structs: []TplStruct{
 			{Name: "item", Fields: []TplStructField{{Name: "id", Type: u32}}},
 			{Name: "inventory", Fields: []TplStructField{
 				{Name: "counts", Type: counts}, {Name: "titles", Type: titles}, {Name: "blobs", Type: blobs},
 				{Name: "nested", Type: nested}, {Name: "deep", Type: deep}, {Name: "items", Type: items},
+				{Name: "bool_lists", Type: boolLists}, {Name: "text_lists", Type: textLists}, {Name: "bin_lists", Type: binLists},
 			}},
 		},
 		Apis: []TplApi{
 			{Name: "echo_binary", Args: []TplApiArg{{Name: "values", Type: blobs}}, Result: blobs},
 			{Name: "echo_nested", Args: []TplApiArg{{Name: "values", Type: nested}}, Result: nested},
+			{Name: "echo_text_lists", Args: []TplApiArg{{Name: "values", Type: textLists}}, Result: textLists},
 		},
 	}
 	if err := NewTsGenerator(Config{TsDir: dir}).Generate(schema); err != nil {

@@ -6,7 +6,7 @@ func (r *resolver) resolveType(t TypeRef, allowNil bool) (IRType, error) {
 	// ASTs produced before generic syntax used IsList on a named node. Fold
 	// that representation into the recursive form at the semantic boundary.
 	if t.Kind == TypeRefNamed && t.IsList {
-		t = TypeRef{Kind: TypeRefList, Element: &TypeRef{Kind: TypeRefNamed, Name: t.Name}}
+		t = TypeRef{Kind: TypeRefList, Element: &TypeRef{Kind: TypeRefNamed, Name: t.Name}, Nullable: t.Nullable}
 	}
 	switch t.Kind {
 	case TypeRefList:
@@ -17,7 +17,7 @@ func (r *resolver) resolveType(t TypeRef, allowNil bool) (IRType, error) {
 		if err != nil {
 			return IRType{}, fmt.Errorf("列表元素: %w", err)
 		}
-		return IRType{Kind: IRKindList, Element: &child}, nil
+		return IRType{Kind: IRKindList, Element: &child, Nullable: t.Nullable}, nil
 	case TypeRefMap:
 		if t.Key == nil || t.Value == nil {
 			return IRType{}, fmt.Errorf("map 缺少键或值类型")
@@ -26,6 +26,9 @@ func (r *resolver) resolveType(t TypeRef, allowNil bool) (IRType, error) {
 		if err != nil {
 			return IRType{}, fmt.Errorf("Map 键: %w", err)
 		}
+		if key.Nullable {
+			return IRType{}, fmt.Errorf("map 键不能声明为 nil")
+		}
 		if !validMapKey(key) {
 			return IRType{}, fmt.Errorf("不支持的 map 键类型: %s", irTypeDisplayName(key))
 		}
@@ -33,7 +36,7 @@ func (r *resolver) resolveType(t TypeRef, allowNil bool) (IRType, error) {
 		if err != nil {
 			return IRType{}, fmt.Errorf("Map 值: %w", err)
 		}
-		return IRType{Kind: IRKindMap, Key: &key, Value: &value}, nil
+		return IRType{Kind: IRKindMap, Key: &key, Value: &value, Nullable: t.Nullable}, nil
 	case TypeRefNamed:
 		if t.Name == "" {
 			return IRType{}, fmt.Errorf("类型名为空")
@@ -45,13 +48,13 @@ func (r *resolver) resolveType(t TypeRef, allowNil bool) (IRType, error) {
 			return IRType{Name: "nil", Kind: IRKindNil}, nil
 		}
 		if _, ok := baseTypes[t.Name]; ok {
-			return IRType{Name: t.Name, Kind: IRKindBase}, nil
+			return IRType{Name: t.Name, Kind: IRKindBase, Nullable: t.Nullable}, nil
 		}
 		if _, ok := r.structDefs[t.Name]; ok {
-			return IRType{Name: t.Name, Kind: IRKindStruct}, nil
+			return IRType{Name: t.Name, Kind: IRKindStruct, Nullable: t.Nullable}, nil
 		}
 		if _, ok := r.enumDefs[t.Name]; ok {
-			return IRType{Name: t.Name, Kind: IRKindEnum}, nil
+			return IRType{Name: t.Name, Kind: IRKindEnum, Nullable: t.Nullable}, nil
 		}
 		return IRType{}, fmt.Errorf("未定义类型: %s", t.Name)
 	default:

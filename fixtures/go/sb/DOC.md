@@ -9,6 +9,8 @@
 | user_set_sim_info | info SimInfo<br> | Void | 设置sim信息<br>无返回值 |
 | map_echo | values map<text,u32><br> | map<text,u32> | map input and output exercise recursive RPC values |
 | map_get_nested |  | map<text,list<map<u8,text>>> |  |
+| nullable_echo | value u32<br>values map<text,u32><br> | u32 | Nullable direct API typed values |
+| nullable_echo_empty | values map<text,text><br> | map<text,text> |  |
 | get_count | page u8<br> | u8 | 获取数量 |
 | get_bin | page u8<br> | bin | 获取bin |
 
@@ -79,6 +81,7 @@ func main() {
     // Register API handlers (middleware is optional)
     sb.RegisterApi(mux, sb.TimeoutMiddleware(rpcTimeout))
     sb.RegisterMapApi(mux, sb.TimeoutMiddleware(rpcTimeout))
+    sb.RegisterNullableApi(mux, sb.TimeoutMiddleware(rpcTimeout))
     sb.RegisterUserApi(mux, sb.TimeoutMiddleware(rpcTimeout))
 
     fmt.Println("Server starting on", server.Addr)
@@ -283,6 +286,17 @@ async function demo() {
 | operators | map<text,SimOperator> |  |
 | list_maps | list<map<u8,text>> |  |
 | list_lists | list<list<u32>> |  |
+
+#### NullableFixture
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| scalar | u32 |  |
+| status | SimOperator |  |
+| info | SimInfo |  |
+| items | list<u32> |  |
+| values | map<text,u32> |  |
+| titles | map<text,text> |  |
+| optional_map | map<text,u32> |  |
 
 #### SimInfo
 | Field | Type | Description |

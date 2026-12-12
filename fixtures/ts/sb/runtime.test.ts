@@ -39,22 +39,13 @@ import {
 } from "./type.ts";
 
 const encodeGameWireForTest = (id: number, name: string): Uint8Array => {
-    const [nameState, nameErr] = name.length === 0
-        ? [0, null]
-        : name.length <= 0xff
-            ? [1, null]
-            : name.length <= 0xffff
-                ? [2, null]
-                : [0, new Error(`text length exceeds u16 max: ${name.length}`)];
-    if (nameErr !== null) throw nameErr;
-
-    const [header, headerErr] = writeHeader([1, 2], [id !== 0 ? 1 : 0, nameState]);
+    const [header, headerErr] = writeHeader([1, 0], [id !== 0 ? 1 : 0, 0]);
     if (headerErr !== undefined) throw headerErr;
 
     const buf = new Buffer();
     assert.equal(buf.write(header), null);
     if (id !== 0) assert.equal(setU32(buf, id), null);
-    assert.equal(setText(buf, nameState, name), null);
+    assert.equal(setText(buf, name), null);
     return buf.bytes;
 };
 
@@ -64,20 +55,20 @@ describe("runtime header helpers", () => {
         assert.equal(headerErr, undefined);
         assert.deepEqual(Array.from(header), [0x80]);
 
-        const textBuf = new Buffer(new Uint8Array([0x02, 0x68, 0x69]));
-        const [text, textErr] = getText(textBuf, StateU8);
+        const textBuf = new Buffer(new Uint8Array([0x02, 0x00, 0x68, 0x69]));
+        const [text, textErr] = getText(textBuf);
         assert.equal(textErr, null);
         assert.equal(text, "hi");
 
         const binBuf = new Buffer();
-        assert.equal(setBin(binBuf, StateU8, new Uint8Array([0x01, 0x02])), null);
-        assert.deepEqual(binBuf.bytes, new Uint8Array([0x02, 0x01, 0x02]));
+        assert.equal(setBin(binBuf, new Uint8Array([0x01, 0x02])), null);
+        assert.deepEqual(binBuf.bytes, new Uint8Array([0x02, 0x00, 0x01, 0x02]));
     });
 
     test("protocol Game vectors match spec bytes", () => {
-        assert.deepEqual(encodeGameWireForTest(0, "lol"), new Uint8Array([0x20, 0x03, 0x6c, 0x6f, 0x6c]));
-        assert.deepEqual(encodeGameWireForTest(7, ""), new Uint8Array([0x80, 0x07, 0x00, 0x00, 0x00]));
-        assert.deepEqual(encodeGameWireForTest(7, "lol"), new Uint8Array([0xa0, 0x07, 0x00, 0x00, 0x00, 0x03, 0x6c, 0x6f, 0x6c]));
+        assert.deepEqual(encodeGameWireForTest(0, "lol"), new Uint8Array([0x00, 0x03, 0x00, 0x6c, 0x6f, 0x6c]));
+        assert.deepEqual(encodeGameWireForTest(7, ""), new Uint8Array([0x80, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00]));
+        assert.deepEqual(encodeGameWireForTest(7, "lol"), new Uint8Array([0x80, 0x07, 0x00, 0x00, 0x00, 0x03, 0x00, 0x6c, 0x6f, 0x6c]));
     });
 
     test("readHeader rejects oversized header bytes with Go-compatible error", () => {
@@ -117,7 +108,7 @@ describe("runtime header helpers", () => {
         assert.deepEqual(decoded, [...values]);
     });
 
-	test("protocol demo cross-byte header matches spec bytes", () => {
+	test("header bit packing across a byte boundary", () => {
 		const [header, writeErr] = writeHeader([1, 2, 2, 2, 2], [1, 1, 2, 0, 1]);
 
 		assert.equal(writeErr, undefined);
@@ -174,7 +165,7 @@ describe("runtime list and block guards", () => {
         assert.equal(err?.message, "bitmap invalid used bits: 9 not in [0,8]");
     });
 
-	test("protocol text list item header block matches spec bytes", () => {
+	test("state block helper packs two-bit states", () => {
 		const [header, err] = encodeStateBlock([1, 0, 2, 1, 0]);
 
 		assert.equal(err, null);
@@ -242,7 +233,7 @@ describe("generated map codecs", () => {
         assert.equal(setMapFixture(empty, newMapFixture()), undefined);
         assert.deepEqual(empty.bytes, new Uint8Array([0, 0]));
 
-        const duplicate = new Buffer(new Uint8Array([0x40, 0, 2, 1, 1, 0x61, 1, 0, 0, 0, 1, 1, 0x61, 2, 0, 0, 0]));
+        const duplicate = new Buffer(new Uint8Array([0x40, 0, 2, 1, 0, 0x61, 1, 0, 0, 0, 1, 0, 0x61, 2, 0, 0, 0]));
         const [, duplicateErr] = getMapFixture(duplicate);
         assert.match(duplicateErr?.message ?? "", /duplicate/i);
 
@@ -280,7 +271,7 @@ describe("generated map codecs", () => {
         value.phone = ["", "x"];
         const buf = new Buffer();
         assert.equal(setRecharge(buf, value), undefined);
-        assert.deepEqual(buf.bytes, new Uint8Array([0x28, 0x02, 0x40, 0x06, 0x02, 0x10, 0x01, 0x78]));
+        assert.deepEqual(buf.bytes, new Uint8Array([0x28, 0x02, 0x40, 0x06, 0x02, 0x00, 0x00, 0x01, 0x00, 0x78]));
         const [decoded, decodeErr] = getRecharge(new Buffer(buf.bytes));
         assert.equal(decodeErr, undefined);
         assert.deepEqual(decoded.type, value.type);
@@ -295,7 +286,7 @@ describe("generated map codecs", () => {
         sim.info = [firstInfo, secondInfo];
         const simBuf = new Buffer();
         assert.equal(setSim(simBuf, sim), undefined);
-        assert.deepEqual(simBuf.bytes, new Uint8Array([0x00, 0x00, 0x00, 0x02, 0x80, 0x04, 0xd0, 0x01, 0, 0, 0, 0x02, 0, 0, 0, 0x03, 0, 0, 0, 0x02, 0x40, 0xa0, 0, 0x07, 0, 0, 0, 0x01, 0x78]));
+		assert.deepEqual(simBuf.bytes, new Uint8Array([0x00, 0x00, 0x02, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0x04, 0xd0, 0x01, 0, 0, 0, 0x02, 0, 0, 0, 0x03, 0, 0, 0, 0x02, 0x40, 0x80, 0x07, 0, 0, 0, 0x01, 0, 0x78, 0, 0, 0, 0]));
     });
 });
 
@@ -431,9 +422,9 @@ describe("runtime numeric setters", () => {
 
 describe("runtime text UTF-8 semantics", () => {
     test("getText rejects invalid UTF-8 bytes", () => {
-        const buf = new Buffer(new Uint8Array([0x01, 0xff]));
+        const buf = new Buffer(new Uint8Array([0x01, 0x00, 0xff]));
 
-        const [, err] = getText(buf, StateU8);
+        const [, err] = getText(buf);
 
         assert.ok((err instanceof Error));
     });
@@ -441,7 +432,7 @@ describe("runtime text UTF-8 semantics", () => {
     test("setText rejects invalid UTF-8 input", () => {
         const buf = new Buffer();
 
-        const err = setText(buf, StateU8, "\ud800");
+        const err = setText(buf, "\ud800");
 
         assert.ok((err instanceof Error));
     });
@@ -450,22 +441,31 @@ describe("runtime text UTF-8 semantics", () => {
         const writeBuf = new Buffer();
         const value = "你好, runtime";
 
-        assert.equal(setText(writeBuf, StateU8, value), null);
+        assert.equal(setText(writeBuf, value), null);
 
-        const [got, err] = getText(new Buffer(writeBuf.bytes), StateU8);
+        const [got, err] = getText(new Buffer(writeBuf.bytes));
         assert.equal(err, null);
         assert.equal(got, value);
     });
 
-	test("getText rejects non-canonical u16 state for short payload", () => {
-		const [, err] = getText(new Buffer(new Uint8Array([0x03, 0x00, 0x6c, 0x6f, 0x6c])), StateU16);
+	test("text uses u16 lengths and accepts empty values", () => {
+		const empty = new Buffer();
+		assert.equal(setText(empty, ""), null);
+		assert.deepEqual(empty.bytes, new Uint8Array([0, 0]));
+		assert.deepEqual(getText(new Buffer(empty.bytes)), ["", null]);
 
-		assert.equal(err?.message, "text state 2 is not canonical for length 3");
+		const long = new Buffer();
+		assert.equal(setText(long, "x".repeat(256)), null);
+		assert.deepEqual(long.bytes.subarray(0, 2), new Uint8Array([0, 1]));
 	});
 
-	test("getBin rejects non-canonical u16 state for short payload", () => {
-		const [, err] = getBin(new Buffer(new Uint8Array([0x03, 0x00, 0x09, 0x08, 0x07])), StateU16);
+	test("bin uses u16 lengths and rejects values above 65535 bytes", () => {
+		const empty = new Buffer();
+		assert.equal(setBin(empty, new Uint8Array()), null);
+		assert.deepEqual(empty.bytes, new Uint8Array([0, 0]));
+		assert.deepEqual(getBin(new Buffer(empty.bytes)), [new Uint8Array(), null]);
 
-		assert.equal(err?.message, "bin state 2 is not canonical for length 3");
+		const tooLong = setBin(new Buffer(), new Uint8Array(0x10000));
+		assert.match(tooLong?.message ?? "", /65535|u16/i);
 	});
 });

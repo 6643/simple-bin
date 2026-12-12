@@ -9,7 +9,7 @@ export interface Recharge extends rt.Serializable, rt.Deserializable {
     id: number;
     type: OrderStatus[];
     phone: string[];
-    si: SimInfo | null;
+    si: SimInfo;
 }
 
 const rechargeHeaderWidths = [1, 2, 2, 1] as const;
@@ -21,14 +21,14 @@ const rechargeMeta = rm.defineStruct<Recharge>({
         id: 0,
         type: [],
         phone: [],
-        si: null,
+        si: newSimInfo(),
     }) as any as Recharge,
     fields: [
 
         rm.scalarField<Recharge, number>("id", "Id", 0, rt.getU32, rt.setU32, rt.eqU32),
         rm.defaultListField<Recharge, OrderStatus>("type", "Type", DefaultOrderStatus, getOrderStatusListBody, setOrderStatusListBody, (item) => IsAssignableOrderStatus(item as any) ? undefined : new Error(`非法枚举值: ${item as any}`), (item) => IsDefaultOrderStatus(item as any), (left, right) => NormalizeOrderStatus(left as any) === NormalizeOrderStatus(right as any)),
         rm.textListField<Recharge>("phone", "Phone"),
-        rm.structField<Recharge, SimInfo>("si", "Si", isZeroSimInfo, readSimInfo, setSimInfo, validateSimInfo, eqSimInfo),
+        rm.structField<Recharge, SimInfo>("si", "Si", newSimInfo, isZeroSimInfo, readSimInfo, setSimInfo, validateSimInfo, eqSimInfo),
     ],
 });
 

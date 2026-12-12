@@ -14,14 +14,15 @@ func (g *GoGenerator) renderStruct(w *sourceWriter, st TplStruct) {
 	sizeValidatedFunc := g.structSizeValidatedName(st.Name)
 	setValidatedFunc := g.structSetValidatedName(st.Name)
 	headerBits := g.headerBits(st)
-	headerSize := (headerBits + 7) / 8
+	nullableFields := nullableBitmapFields(st)
+	headerSize := (headerBits+7)/8 + (len(nullableFields)+7)/8
 	headerWidthsName := g.structHeaderWidthsName(structName)
 	headerFieldCount := len(st.Fields)
 
 	g.renderStructTypeAndMeta(w, st, structName, resetFunc, defaultFunc, isZeroFunc, validateFunc, headerWidthsName)
 	g.renderStructSize(w, st, structName, sizeFunc, sizeValidatedFunc, validateFunc, headerBits)
-	g.renderStructGet(w, st, structName, getFunc, resetFunc, headerBits, headerWidthsName, headerFieldCount)
-	g.renderStructSet(w, st, structName, setFunc, setValidatedFunc, validateFunc, sizeValidatedFunc, headerSize, headerWidthsName, headerFieldCount)
+	g.renderStructGet(w, st, structName, getFunc, resetFunc, headerBits, len(nullableFields), headerWidthsName, headerFieldCount)
+	g.renderStructSet(w, st, structName, setFunc, setValidatedFunc, validateFunc, sizeValidatedFunc, headerSize, headerBits, headerWidthsName, headerFieldCount)
 	g.renderStructReadAndEq(w, st, structName, readFunc, eqFunc, getFunc, defaultFunc)
 	g.renderStructListBodyHelpers(w, st)
 }

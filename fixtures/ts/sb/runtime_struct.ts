@@ -8,7 +8,7 @@ type Deserializable = rtc.Deserializable
 export interface StructField<T> {
     key: keyof T & string;
     label: string;
-    width: 1 | 2;
+    width: 0 | 1 | 2;
     defaultValue: () => any;
     headerState: (value: any) => [number, Err];
     read: (buf: Buffer, state: number) => [any, Err];
@@ -16,6 +16,7 @@ export interface StructField<T> {
     validate: (value: any) => Err;
     isZero: (value: any) => boolean;
     eq: (left: any, right: any) => boolean;
+    nullable?: boolean;
 }
 
 export interface StructMeta<T> {
@@ -84,12 +85,27 @@ export const eqStruct = <T>(meta: StructMeta<T>, a: T | null | undefined, b: T |
 
 export const getStruct = <T>(meta: StructMeta<T>, buf: Buffer): [T, Err] => {
     const value = meta.create();
-    const [header, errHeader] = buf.read(rtc.headerSize(_structHeaderBits(meta)));
+    const nullableFields = meta.fields.filter((field) => field.nullable === true).length;
+    const nullableBytes = rtc.bitmapSize(nullableFields);
+    const [header, errHeader] = buf.read(nullableBytes + rtc.headerSize(_structHeaderBits(meta)));
     if (errHeader !== null) return [value, new Error("not enough data")];
-    const [headerStates, errHeaderState] = rtc.readHeader(header, meta.headerWidths, `${meta.name} header`);
+    const nullableBitmap = header.subarray(0, nullableBytes);
+    const errNullablePadding = rtc.validatePaddingZero(nullableBitmap, nullableFields, `${meta.name} nullable bitmap`);
+    if (errNullablePadding !== null) return [value, errNullablePadding];
+    const [headerStates, errHeaderState] = rtc.readHeader(header.subarray(nullableBytes), meta.headerWidths, `${meta.name} header`);
     if (errHeaderState !== undefined) return [value, errHeaderState];
+    let nullableIndex = 0;
     for (let i = 0; i < meta.fields.length; i++) {
         const field = meta.fields[i];
+        if (field.nullable === true) {
+            const isNull = (nullableBitmap[Math.floor(nullableIndex / 8)] & (1 << (7 - (nullableIndex % 8)))) !== 0;
+            nullableIndex++;
+            if (isNull) {
+                if (headerStates[i] !== 0) return [value, new Error(`get ${meta.name} ${field.label}: null field has nonzero header state`)];
+                _structAssign(value, field.key, null);
+                continue;
+            }
+        }
         const [next, err] = field.read(buf, headerStates[i]);
         if (err !== undefined) return [value, new Error(`get ${meta.name} ${field.label}: ${err.message}`)];
         _structAssign(value, field.key, next);
@@ -105,15 +121,31 @@ export const setStruct = <T>(meta: StructMeta<T>, buf: Buffer, value: T | null |
     if (errValidate !== undefined) return new Error(`validate ${meta.name}: ${errValidate.message}`);
     const startOffset = buf.writeOffset;
     const headerStates = new Array<number>(meta.fields.length);
+    const nullableFields = meta.fields.filter((field) => field.nullable === true).length;
+    const nullableBitmap = new Uint8Array(rtc.bitmapSize(nullableFields));
+    let nullableIndex = 0;
     for (let i = 0; i < meta.fields.length; i++) {
         const field = meta.fields[i];
-        const [state, err] = field.headerState(_structValue(value, field.key));
+        const fieldValue = _structValue(value, field.key);
+        if (field.nullable === true) {
+            if (fieldValue === null || fieldValue === undefined) {
+                nullableBitmap[Math.floor(nullableIndex / 8)] |= 1 << (7 - (nullableIndex % 8));
+                headerStates[i] = 0;
+                nullableIndex++;
+                continue;
+            }
+            nullableIndex++;
+        }
+        const [state, err] = field.headerState(fieldValue);
         if (err !== undefined) return err;
         headerStates[i] = state;
     }
     const [header, errHeader] = rtc.writeHeader(meta.headerWidths, headerStates);
     if (errHeader !== undefined) { buf.rewindWrite(startOffset); return new Error(`set header: ${errHeader.message}`); }
-    const errHeaderWrite = buf.write(header);
+    const combinedHeader = new Uint8Array(nullableBitmap.byteLength + header.byteLength);
+    combinedHeader.set(nullableBitmap);
+    combinedHeader.set(header, nullableBitmap.byteLength);
+    const errHeaderWrite = buf.write(combinedHeader);
     if (errHeaderWrite !== null) { buf.rewindWrite(startOffset); return errHeaderWrite; }
     for (let i = 0; i < meta.fields.length; i++) {
         const field = meta.fields[i];
@@ -134,6 +166,30 @@ export const boolField = <T>(key: keyof T & string, label: string): StructField<
     validate: () => undefined,
     isZero: (value) => value !== true,
     eq: (left, right) => rtc.eqBool(left as any, right as any),
+});
+
+export const nullableField = <T>(field: StructField<T>): StructField<T> => ({
+    ...field,
+    nullable: true,
+    defaultValue: () => null,
+    headerState: (value) => value === null || value === undefined ? [0, undefined] : field.headerState(value),
+    read: (buf, state) => field.read(buf, state),
+    write: (buf, state, value) => value === null || value === undefined ? undefined : field.write(buf, state, value),
+    validate: (value) => value === null || value === undefined ? undefined : field.validate(value),
+    isZero: (value) => value === null || value === undefined ? false : field.isZero(value),
+    eq: (left, right) => left === null || left === undefined || right === null || right === undefined
+        ? (left === null || left === undefined) && (right === null || right === undefined)
+        : field.eq(left, right),
+});
+
+export const nullableEmptyField = <T>(field: StructField<T>, emptyValue: any): StructField<T> => ({
+    ...field,
+    defaultValue: () => null,
+    headerState: (value) => field.headerState(value === null || value === undefined ? emptyValue : value),
+    write: (buf, state, value) => field.write(buf, state, value === null || value === undefined ? emptyValue : value),
+    validate: (value) => value === null || value === undefined ? undefined : field.validate(value),
+    isZero: (value) => value === null || value === undefined || field.isZero(value),
+    eq: (left, right) => field.eq(left === null || left === undefined ? emptyValue : left, right === null || right === undefined ? emptyValue : right),
 });
 
 export const scalarField = <T, V>(
@@ -159,12 +215,12 @@ export const scalarField = <T, V>(
 export const textField = <T>(key: keyof T & string, label: string): StructField<T> => ({
     key,
     label,
-    width: 2,
+    width: 0,
     defaultValue: () => "",
-    headerState: (value) => { const [state, err] = rtc.textState(value as any); return [state, rtc.errU(err)]; },
-    read: (buf, state) => rtc.resultU(...rtc.getText(buf, state)),
-    write: (buf, state, value) => rtc.errU(rtc.setText(buf, state, value as string)),
-    validate: (value) => { const [, err] = rtc.textState(value as any); return rtc.errU(err); },
+    headerState: (value) => { const [, err] = rtc.textLength(value as any); return [0, rtc.errU(err)]; },
+    read: (buf) => rtc.resultU(...rtc.getText(buf)),
+    write: (buf, _state, value) => rtc.errU(rtc.setText(buf, value as string)),
+    validate: (value) => { const [, err] = rtc.textLength(value as any); return rtc.errU(err); },
     isZero: (value) => rtc.isStringValue(value) && value === "",
     eq: (left, right) => rtc.eqText(left as any, right as any),
 });
@@ -172,18 +228,18 @@ export const textField = <T>(key: keyof T & string, label: string): StructField<
 export const binField = <T>(key: keyof T & string, label: string): StructField<T> => ({
     key,
     label,
-    width: 2,
+    width: 0,
     defaultValue: () => new Uint8Array(0),
     headerState: (value) => {
         if (!rtc.isBinValue(value)) return [0, new Error("value is not Uint8Array")];
-        const [state, err] = rtc.binState(value.byteLength);
-        return [state, rtc.errU(err)];
+        const [, err] = rtc.binLength(value);
+        return [0, rtc.errU(err)];
     },
-    read: (buf, state) => rtc.resultU(...rtc.getBin(buf, state)),
-    write: (buf, state, value) => rtc.errU(rtc.setBin(buf, state, value as Uint8Array)),
+    read: (buf) => rtc.resultU(...rtc.getBin(buf)),
+    write: (buf, _state, value) => rtc.errU(rtc.setBin(buf, value as Uint8Array)),
     validate: (value) => {
         if (!rtc.isBinValue(value)) return new Error("value is not Uint8Array");
-        const [, err] = rtc.binState(value.byteLength);
+        const [, err] = rtc.binLength(value);
         return rtc.errU(err);
     },
     isZero: (value) => rtc.isBinValue(value) && value.byteLength === 0,
@@ -220,6 +276,7 @@ export const enumField = <T, V>(
 export const structField = <T, V>(
     key: keyof T & string,
     label: string,
+    createValue: () => V,
     isZeroValue: (value: V | null | undefined) => boolean,
     readValue: (buf: Buffer) => [V, Err],
     setValue: (buf: Buffer, value: V) => Err,
@@ -231,7 +288,7 @@ export const structField = <T, V>(
     width: 1,
     defaultValue: () => null,
     headerState: (value) => [isZeroValue(value as any) ? 0 : 1, undefined],
-    read: (buf, state) => state === 0 ? [null, undefined] : readValue(buf),
+    read: (buf, state) => state === 0 ? [createValue(), undefined] : readValue(buf),
     write: (buf, state, value) => state === 0 ? undefined : setValue(buf, value as V),
     validate: (value) => validateValue(value as any),
     isZero: (value) => isZeroValue(value as any),
@@ -248,6 +305,7 @@ export const mapField = <T, K, V>(
     getValue: (buf: Buffer) => [V, Err],
     eqKey: (left: K, right: K) => boolean,
     eqValue: (left: V, right: V) => boolean,
+    nullableValue = false,
 ): StructField<T> => ({
     key,
     label,
@@ -262,20 +320,33 @@ export const mapField = <T, K, V>(
     read: (buf, state) => {
         const [count, err] = rtc.getMapCount(buf, state);
         if (err !== undefined) return [new Map<K, V>(), err];
-        return count === 0 ? [new Map<K, V>(), undefined] : rtc.getMapBody(buf, count, getKey, getValue);
+        if (count === 0) return [new Map<K, V>(), undefined];
+        return nullableValue
+            ? rtc.getNullableMapBody<K, V>(buf, count, getKey, getValue)
+            : rtc.getMapBody(buf, count, getKey, getValue);
     },
-    write: (buf, state, value) => state === 0 ? undefined : rtc.setMapBody(buf, value as Map<K, V>, encodeKey, setValue),
+    write: (buf, state, value) => {
+        if (state === 0) return undefined;
+        return nullableValue
+            ? rtc.setNullableMapBody<K, V>(buf, value as Map<K, V | null>, encodeKey, setValue)
+            : rtc.setMapBody(buf, value as Map<K, V>, encodeKey, setValue);
+    },
     validate: (value) => {
         if (!(value instanceof Map)) return new Error("value is not Map");
         const [, countErr] = rtc.listCountState(value.size);
         if (countErr !== null) return rtc.errU(countErr);
-        const [, err] = rtc.sizeMapBody(value, encodeKey, sizeValue);
+        const [, err] = nullableValue
+            ? rtc.sizeNullableMapBody<K, V>(value as Map<K, V | null>, encodeKey, sizeValue)
+            : rtc.sizeMapBody(value, encodeKey, sizeValue);
         return err;
     },
     isZero: (value) => value instanceof Map && value.size === 0,
     eq: (left, right) => left instanceof Map && right instanceof Map && left.size === right.size && Array.from(left).every(([key, value]) => {
         const matches = Array.from(right).filter(([rightKey]) => eqKey(key, rightKey));
-        return matches.length === 1 && eqValue(value, matches[0][1]);
+        if (matches.length !== 1) return false;
+        const other = matches[0][1];
+        if (nullableValue && (value == null || other == null)) return value == null && other == null;
+        return eqValue(value, other);
     }),
 });
 
@@ -419,13 +490,13 @@ export const textListField = <T>(key: keyof T & string, label: string): StructFi
         const [, err] = rtc.listCountState(value.length);
         if (err !== null) return err;
         for (let i = 0; i < value.length; i++) {
-            const [, itemErr] = rtc.textState(value[i] as any);
+            const [, itemErr] = rtc.textLength((value[i] ?? "") as any);
             if (itemErr !== null) return new Error(`[${i}]: ${itemErr.message}`);
         }
         return undefined;
     },
     isZero: (value) => rtc.isArrayValue(value) && value.length === 0,
-    eq: (left, right) => rtc.isArrayValue(left) && rtc.isArrayValue(right) && rtc.eqList(left as string[], right as string[], rtc.eqText),
+    eq: (left, right) => rtc.isArrayValue(left) && rtc.isArrayValue(right) && rtc.eqList(left as string[], right as string[], (a, b) => rtc.eqText(a ?? "", b ?? "")),
 });
 
 export const binListField = <T>(key: keyof T & string, label: string): StructField<T> => ({
@@ -441,12 +512,12 @@ export const binListField = <T>(key: keyof T & string, label: string): StructFie
         const [, err] = rtc.listCountState(value.length);
         if (err !== null) return err;
         for (let i = 0; i < value.length; i++) {
-            if (!rtc.isBinValue(value[i])) return new Error(`[${i}]: value is not Uint8Array`);
-            const [, itemErr] = rtc.binState((value[i] as Uint8Array).byteLength);
+            if (value[i] !== null && !rtc.isBinValue(value[i])) return new Error(`[${i}]: value is not Uint8Array`);
+            const [, itemErr] = rtc.binLength((value[i] ?? new Uint8Array()) as Uint8Array);
             if (itemErr !== null) return new Error(`[${i}]: ${itemErr.message}`);
         }
         return undefined;
     },
     isZero: (value) => rtc.isArrayValue(value) && value.length === 0,
-    eq: (left, right) => rtc.isArrayValue(left) && rtc.isArrayValue(right) && rtc.eqList(left as Uint8Array[], right as Uint8Array[], rtc.eqBin),
+    eq: (left, right) => rtc.isArrayValue(left) && rtc.isArrayValue(right) && rtc.eqList(left as Uint8Array[], right as Uint8Array[], (a, b) => rtc.eqBin(a ?? new Uint8Array(), b ?? new Uint8Array())),
 });

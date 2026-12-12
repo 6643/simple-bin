@@ -42,6 +42,8 @@ export interface RpcClient {
     userSetSimInfo: (info: SimInfo) => Promise<RpcStatus>;
     mapEcho: (values: Map<string, number>) => Promise<[Map<string, number>, RpcStatus]>;
     mapGetNested: () => Promise<[Map<string, Map<number, string>[]>, RpcStatus]>;
+    nullableEcho: (value: number | null, values: Map<string, number> | null) => Promise<[number | null, RpcStatus]>;
+    nullableEchoEmpty: (values: Map<string, string> | null) => Promise<[Map<string, string> | null, RpcStatus]>;
     getCount: (page: number) => Promise<[number, RpcStatus]>;
     getBin: (page: number) => Promise<[Uint8Array, RpcStatus]>;
 }
@@ -214,11 +216,8 @@ _rpcClientProto.userSetSimInfo = async function(this: _RpcClientState, info: Sim
 _rpcClientProto.mapEcho = async function(this: _RpcClientState, values: Map<string, number>): Promise<[Map<string, number>, RpcStatus]> {
     const buf = new rt.Buffer();
         {
-            const [state, stateErr] = rt.listCountState(values.size);
-            if (stateErr !== null) return [new Map(), RpcErrCode.ReqErr];
-            const err0 = rt.setU8(buf, state);
-            if (err0 !== null) return [new Map(), RpcErrCode.ReqErr];
-            if (state !== rt.StateZero) { const err1 = rt.setMapBody(buf, values, (value) => { const buf = new rt.Buffer(); const err = (() => { const [state, err] = rt.textState(value); if (err !== null) return rt.errU(err); const err0 = rt.setU8(buf, state); return err0 === null ? rt.errU(rt.setText(buf, state, value)) : rt.errU(err0) })(); return [buf.bytes, err] }, (buf, value) => rt.errU(rt.setU32(buf, value as any))); if (err1 !== undefined) return [new Map(), RpcErrCode.ReqErr]; }
+            const encodeErr = (() => { if (!(values instanceof Map)) return new Error("value is not Map"); const [state, err] = rt.listCountState(values.size); if (err !== null) return rt.errU(err); const err0 = rt.setU8(buf, state); if (err0 !== null || state === rt.StateZero) return rt.errU(err0); return rt.setMapBody(buf, values, (value) => { const buf = new rt.Buffer(); const err = rt.errU(rt.setText(buf, value)); return [buf.bytes, err] }, (buf, value) => { const err = rt.errU(rt.setU32(buf, value as any)); return err === null ? undefined : err }) })();
+            if (encodeErr !== undefined) return [new Map(), RpcErrCode.ReqErr];
         }
     const [bytes, status] = await this._fetch("map.echo", buf.bytes);
     if (status !== RpcErrCode.Ok || bytes === null) return [new Map(), status];
@@ -229,7 +228,7 @@ _rpcClientProto.mapEcho = async function(this: _RpcClientState, values: Map<stri
             if (stateErr !== null) return [new Map(), RpcErrCode.RespErr];
             const [count, countErr] = rt.getMapCount(respBuf, state);
             if (countErr !== undefined) return [new Map(), RpcErrCode.RespErr];
-            const [value, err] = count === 0 ? [new Map(), undefined] : rt.getMapBody(respBuf, count, (buf) => (() => { const [state, err] = rt.getU8(buf); return err !== null ? ["", rt.errU(err)] : rt.resultU(...rt.getText(buf, state)) })(), (buf) => rt.resultU(...rt.getU32(buf)));
+            const [value, err] = count === 0 ? [new Map(), undefined] : rt.getMapBody(respBuf, count, (buf) => { const [value, err] = rt.resultU(...rt.getText(buf)); return [value, err === null ? undefined : err] }, (buf) => { const [value, err] = rt.resultU(...rt.getU32(buf)); return [value, err === null ? undefined : err] });
             if (err !== undefined) return [new Map(), RpcErrCode.RespErr];
             result = value as any;
         }
@@ -248,7 +247,69 @@ _rpcClientProto.mapGetNested = async function(this: _RpcClientState, ): Promise<
             if (stateErr !== null) return [new Map(), RpcErrCode.RespErr];
             const [count, countErr] = rt.getMapCount(respBuf, state);
             if (countErr !== undefined) return [new Map(), RpcErrCode.RespErr];
-            const [value, err] = count === 0 ? [new Map(), undefined] : rt.getMapBody(respBuf, count, (buf) => (() => { const [state, err] = rt.getU8(buf); return err !== null ? ["", rt.errU(err)] : rt.resultU(...rt.getText(buf, state)) })(), (buf) => (() => { const [state, stateErr] = rt.getU8(buf); if (stateErr !== null) return [[], rt.errU(stateErr)]; const [count, err] = rt.getListCount(buf, state); if (err !== null) return [[], rt.errU(err)]; const values: any[] = new Array(count); for (let i = 0; i < count; i++) { const [item, itemErr] = (() => { const [state, err] = rt.getU8(buf); if (err !== null) return [new Map(), rt.errU(err)]; const [count, countErr] = rt.getMapCount(buf, state); if (countErr !== undefined) return [new Map(), countErr]; return count === 0 ? [new Map(), undefined] : rt.getMapBody(buf, count, (buf) => rt.resultU(...rt.getU8(buf)), (buf) => (() => { const [state, err] = rt.getU8(buf); return err !== null ? ["", rt.errU(err)] : rt.resultU(...rt.getText(buf, state)) })()) })(); if (itemErr !== undefined) return [[], new Error(`[${i}]: ${itemErr.message}`)]; values[i] = item; } return [values, undefined] })());
+            const [value, err] = count === 0 ? [new Map(), undefined] : rt.getMapBody(respBuf, count, (buf) => { const [value, err] = rt.resultU(...rt.getText(buf)); return [value, err === null ? undefined : err] }, (buf) => { const [value, err] = (() => { const [state, stateErr] = rt.getU8(buf); if (stateErr !== null) return [[], rt.errU(stateErr)]; const [count, err] = rt.getListCount(buf, state); if (err !== null) return [[], rt.errU(err)]; const values: any[] = new Array(count); for (let i = 0; i < count; i++) { const [item, itemErr] = (() => { const [state, err] = rt.getU8(buf); if (err !== null) return [new Map(), rt.errU(err)]; const [count, countErr] = rt.getMapCount(buf, state); if (countErr !== undefined) return [new Map(), countErr]; return count === 0 ? [new Map(), undefined] : rt.getMapBody(buf, count, (buf) => { const [value, err] = rt.resultU(...rt.getU8(buf)); return [value, err === null ? undefined : err] }, (buf) => { const [value, err] = rt.resultU(...rt.getText(buf)); return [value, err === null ? undefined : err] }) })(); if (itemErr !== undefined) return [[], new Error(`[${i}]: ${itemErr.message}`)]; values[i] = item; } return [values, undefined] })(); return [value, err === null ? undefined : err] });
+            if (err !== undefined) return [new Map(), RpcErrCode.RespErr];
+            result = value as any;
+        }
+    if (respBuf.len !== 0) return [new Map(), RpcErrCode.RespErr];
+    return [result as any, RpcErrCode.Ok];
+};
+
+// Nullable direct API typed values
+_rpcClientProto.nullableEcho = async function(this: _RpcClientState, value: number | null, values: Map<string, number> | null): Promise<[number | null, RpcStatus]> {
+    const buf = new rt.Buffer();
+        {
+            if (value === null) {
+                const markerErr = rt.setU8(buf, 0x80);
+                if (markerErr !== null) return [0, RpcErrCode.ReqErr];
+            } else {
+                const markerErr = rt.setU8(buf, 0);
+                if (markerErr !== null) return [0, RpcErrCode.ReqErr];
+        {
+            const encodeErr = rt.setU32(buf, value as any);
+            if (encodeErr !== null) return [0, RpcErrCode.ReqErr];
+        }
+            }
+        }
+        {
+            const encodeErr = (() => { if (!((values ?? new Map()) instanceof Map)) return new Error("value is not Map"); const [state, err] = rt.listCountState((values ?? new Map()).size); if (err !== null) return rt.errU(err); const err0 = rt.setU8(buf, state); if (err0 !== null || state === rt.StateZero) return rt.errU(err0); return rt.setMapBody(buf, (values ?? new Map()), (value) => { const buf = new rt.Buffer(); const err = rt.errU(rt.setText(buf, value)); return [buf.bytes, err] }, (buf, value) => { const err = rt.errU(rt.setU32(buf, value as any)); return err === null ? undefined : err }) })();
+            if (encodeErr !== undefined) return [0, RpcErrCode.ReqErr];
+        }
+    const [bytes, status] = await this._fetch("nullable.echo", buf.bytes);
+    if (status !== RpcErrCode.Ok || bytes === null) return [0, status];
+    const respBuf = new rt.Buffer(bytes);
+    let result = 0 as any;
+        {
+            const [marker, markerErr] = rt.getU8(respBuf);
+            if (markerErr !== null) return [0, RpcErrCode.RespErr];
+            if (marker === 0x80) { result = null as any; } else if (marker !== 0) return [0, RpcErrCode.RespErr]; else {
+        {
+            const [value, err] = rt.getU32(respBuf);
+            if (err !== null) return [0, RpcErrCode.RespErr];
+            result = value as any;
+        }
+            }
+        }
+    if (respBuf.len !== 0) return [0, RpcErrCode.RespErr];
+    return [result as any, RpcErrCode.Ok];
+};
+
+_rpcClientProto.nullableEchoEmpty = async function(this: _RpcClientState, values: Map<string, string> | null): Promise<[Map<string, string> | null, RpcStatus]> {
+    const buf = new rt.Buffer();
+        {
+            const encodeErr = (() => { if (!((values ?? new Map()) instanceof Map)) return new Error("value is not Map"); const [state, err] = rt.listCountState((values ?? new Map()).size); if (err !== null) return rt.errU(err); const err0 = rt.setU8(buf, state); if (err0 !== null || state === rt.StateZero) return rt.errU(err0); return rt.setMapBody(buf, (values ?? new Map()), (value) => { const buf = new rt.Buffer(); const err = rt.errU(rt.setText(buf, value)); return [buf.bytes, err] }, (buf, value) => { const err = rt.errU(rt.setText(buf, value)); return err === null ? undefined : err }) })();
+            if (encodeErr !== undefined) return [new Map(), RpcErrCode.ReqErr];
+        }
+    const [bytes, status] = await this._fetch("nullable.echo_empty", buf.bytes);
+    if (status !== RpcErrCode.Ok || bytes === null) return [new Map(), status];
+    const respBuf = new rt.Buffer(bytes);
+    let result = new Map() as any;
+        {
+            const [state, stateErr] = rt.getU8(respBuf);
+            if (stateErr !== null) return [new Map(), RpcErrCode.RespErr];
+            const [count, countErr] = rt.getMapCount(respBuf, state);
+            if (countErr !== undefined) return [new Map(), RpcErrCode.RespErr];
+            const [value, err] = count === 0 ? [new Map(), undefined] : rt.getMapBody(respBuf, count, (buf) => { const [value, err] = rt.resultU(...rt.getText(buf)); return [value, err === null ? undefined : err] }, (buf) => { const [value, err] = rt.resultU(...rt.getText(buf)); return [value, err === null ? undefined : err] });
             if (err !== undefined) return [new Map(), RpcErrCode.RespErr];
             result = value as any;
         }
@@ -288,9 +349,7 @@ _rpcClientProto.getBin = async function(this: _RpcClientState, page: number): Pr
     const respBuf = new rt.Buffer(bytes);
     let result = new Uint8Array(0) as any;
         {
-            const [state, errState] = rt.getU8(respBuf);
-            if (errState !== null) return [new Uint8Array(0), RpcErrCode.RespErr];
-            const [value, err] = rt.getBin(respBuf, state);
+            const [value, err] = rt.getBin(respBuf);
             if (err !== null) return [new Uint8Array(0), RpcErrCode.RespErr];
             result = value as any;
         }

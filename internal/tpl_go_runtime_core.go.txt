@@ -25,7 +25,7 @@ func HeaderSize(bitCount int) int {
 func headerBitCount(widths []uint8) (int, error) {
 	bitCount := 0
 	for i, width := range widths {
-		if width != 1 && width != 2 {
+		if width > 2 {
 			return 0, fmt.Errorf("header field[%d] invalid width: %d", i, width)
 		}
 		bitCount += int(width)
@@ -50,6 +50,10 @@ func ReadHeader(data []byte, widths []uint8, out []uint8, kind string) error {
 	}
 	reader := NewBitReader(data, bitCount)
 	for i, width := range widths {
+		if width == 0 {
+			out[i] = 0
+			continue
+		}
 		value, err := reader.ReadBits(int(width))
 		if err != nil {
 			return fmt.Errorf("%s field[%d]: %w", kind, i, err)
@@ -77,6 +81,12 @@ func WriteHeader(dst []byte, widths []uint8, values []uint8) error {
 	bitOffset := 0
 	for i, width := range widths {
 		value := values[i]
+		if width == 0 {
+			if value != 0 {
+				return fmt.Errorf("header field[%d] has value %d for zero width", i, value)
+			}
+			continue
+		}
 		maxValue := uint8(0xFF)
 		if width < 8 {
 			maxValue = (1 << width) - 1

@@ -3,6 +3,12 @@ package internal
 import "fmt"
 
 func (g *GoGenerator) goValueEqExpr(t TplType, left, right string) string {
+	if needsNullBitmap(t) {
+		plain := nullablePlain(t)
+		leftValue := nullableListValueRef(t, left)
+		rightValue := nullableListValueRef(t, right)
+		return fmt.Sprintf("(%s == nil && %s == nil) || (%s != nil && %s != nil && %s)", left, right, left, right, g.goValueEqExpr(plain, leftValue, rightValue))
+	}
 	switch {
 	case t.Kind == TplKindStruct:
 		return fmt.Sprintf("%s(%s, %s)", g.structEqName(t.Name), left, right)
@@ -38,6 +44,12 @@ func (g *GoGenerator) mapFieldSizeCallbacks(t TplType) (string, string) {
 	value := *t.Value
 	keyType := g.getGoType(key)
 	keyEncoder := g.mapKeyEncodeBody(key, "key")
+	if needsNullBitmap(value) {
+		plain := nullablePlain(value)
+		valueSizer := g.mapValueSizeBody(plain, nullableListValueRef(value, "value"))
+		return fmt.Sprintf("func(key %s) ([]byte, error) { var keyBuf bytes.Buffer; %s; return keyBuf.Bytes(), nil }", keyType, keyEncoder),
+			fmt.Sprintf("func(value %s) (int, error) { if value == nil { return 0, nil }; %s }", g.getGoType(value), valueSizer)
+	}
 	valueSizer := g.mapValueSizeBody(value, "value")
 	return fmt.Sprintf("func(key %s) ([]byte, error) { var keyBuf bytes.Buffer; %s; return keyBuf.Bytes(), nil }", keyType, keyEncoder),
 		fmt.Sprintf("func(value %s) (int, error) { %s }", g.getGoType(value), valueSizer)
@@ -50,7 +62,7 @@ func (g *GoGenerator) mapKeyEncodeBody(t TplType, ref string) string {
 	}
 	switch t.Name {
 	case "text":
-		return fmt.Sprintf("state, err := TextState(len(%s)); if err != nil { return nil, err }; if err := SetU8(&keyBuf, state); err != nil { return nil, err }; if err := SetText(&keyBuf, state, %s); err != nil { return nil, err }", ref, ref)
+		return fmt.Sprintf("if err := SetText(&keyBuf, %s); err != nil { return nil, err }", ref)
 	case "bool":
 		return fmt.Sprintf("var encoded uint8; if %s { encoded = 1 }; if err := SetU8(&keyBuf, encoded); err != nil { return nil, err }", ref)
 	default:
@@ -61,13 +73,23 @@ func (g *GoGenerator) mapKeyEncodeBody(t TplType, ref string) string {
 func (g *GoGenerator) mapFieldSetCallbacks(t TplType) (string, string) {
 	key, _ := g.mapFieldSizeCallbacks(t)
 	value := *t.Value
+	if needsNullBitmap(value) {
+		value = nullablePlain(value)
+		return key, fmt.Sprintf("func(valueBuf *bytes.Buffer, value %s) error { %s }", g.getGoType(*t.Value), g.mapSetBody(value, "valueBuf", nullableListValueRef(*t.Value, "value")))
+	}
 	return key, fmt.Sprintf("func(valueBuf *bytes.Buffer, value %s) error { %s }", g.getGoType(value), g.mapSetBody(value, "valueBuf", "value"))
 }
 
 func (g *GoGenerator) mapSetBody(t TplType, buf, ref string) string {
 	if t.Kind == TplKindMap && t.Key != nil && t.Value != nil {
 		key, value := g.mapFieldSetCallbacks(t)
-		return fmt.Sprintf("state, err := ListCountState(len(%s)); if err != nil { return err }; if err := SetU8(%s, state); err != nil { return err }; if state == 1 { return SetMapBody(%s, %s, %s, %s) }; return nil", ref, buf, buf, ref, key, value)
+		setBody := "SetMapBody"
+		args := fmt.Sprintf("%s, %s, %s, %s", buf, ref, key, value)
+		if needsNullBitmap(*t.Value) {
+			setBody = "SetNullableMapBody"
+			args = fmt.Sprintf("%s, %s, %s, func(value %s) bool { return value == nil }, %s", buf, ref, key, g.getGoType(*t.Value), value)
+		}
+		return fmt.Sprintf("state, err := ListCountState(len(%s)); if err != nil { return err }; if err := SetU8(%s, state); err != nil { return err }; if state == 1 { return %s(%s) }; return nil", ref, buf, setBody, args)
 	}
 	if t.Kind == TplKindList && t.Element != nil {
 		stateExpr := fmt.Sprintf("ListCountState(len(%s))", ref)
@@ -105,9 +127,9 @@ func (g *GoGenerator) mapSetBody(t TplType, buf, ref string) string {
 	}
 	switch t.Name {
 	case "text":
-		return fmt.Sprintf("state, err := TextState(len(%s)); if err != nil { return err }; if err := SetU8(%s, state); err != nil { return err }; return SetText(%s, state, %s)", ref, buf, buf, ref)
+		return fmt.Sprintf("return SetText(%s, %s)", buf, ref)
 	case "bin":
-		return fmt.Sprintf("state, err := BinState(len(%s)); if err != nil { return err }; if err := SetU8(%s, state); err != nil { return err }; return SetBin(%s, state, %s)", ref, buf, buf, ref)
+		return fmt.Sprintf("return SetBin(%s, %s)", buf, ref)
 	case "bool":
 		return fmt.Sprintf("var encoded uint8; if %s { encoded = 1 }; return SetU8(%s, encoded)", ref, buf)
 	default:
@@ -120,6 +142,9 @@ func (g *GoGenerator) mapFieldGetCallbacks(t TplType) (string, string) {
 	value := *t.Value
 	keyExpr := g.mapGetBody(key, "keyBuf")
 	valueExpr := g.mapGetBody(value, "valueBuf")
+	if needsNullBitmap(value) {
+		valueExpr = g.nullableListGoGetBody(nullablePlain(value), "valueBuf")
+	}
 	return fmt.Sprintf("func(keyBuf *bytes.Buffer) (%s, error) { %s }", g.getGoType(key), keyExpr),
 		fmt.Sprintf("func(valueBuf *bytes.Buffer) (%s, error) { %s }", g.getGoType(value), valueExpr)
 }
@@ -127,7 +152,15 @@ func (g *GoGenerator) mapFieldGetCallbacks(t TplType) (string, string) {
 func (g *GoGenerator) mapGetBody(t TplType, buf string) string {
 	if t.Kind == TplKindMap && t.Key != nil && t.Value != nil {
 		key, value := g.mapFieldGetCallbacks(t)
-		return fmt.Sprintf("state, err := GetU8(%s); if err != nil { return nil, err }; if state == 0 { return nil, nil }; if state != 1 { return nil, fmt.Errorf(\"invalid map state: %%d\", state) }; count, err := GetU8(%s); if err != nil { return nil, err }; if count == 0 { return nil, fmt.Errorf(\"non-empty map has zero count\") }; return GetMapBody(%s, int(count), %s, %s)", buf, buf, buf, key, value)
+		getBody := "GetMapBody"
+		if needsNullBitmap(*t.Value) {
+			getBody = "GetNullableMapBody"
+		}
+		getArgs := key + ", " + value
+		if needsNullBitmap(*t.Value) {
+			getArgs += fmt.Sprintf(", func() %s { return nil }", g.getGoType(*t.Value))
+		}
+		return fmt.Sprintf("state, err := GetU8(%s); if err != nil { return nil, err }; if state == 0 { return nil, nil }; if state != 1 { return nil, fmt.Errorf(\"invalid map state: %%d\", state) }; count, err := GetU8(%s); if err != nil { return nil, err }; if count == 0 { return nil, fmt.Errorf(\"non-empty map has zero count\") }; return %s(%s, int(count), %s)", buf, buf, getBody, buf, getArgs)
 	}
 	if t.Kind == TplKindList && t.Element != nil {
 		if elem := *t.Element; elem.Kind == TplKindMap || elem.Kind == TplKindList {
@@ -150,9 +183,9 @@ func (g *GoGenerator) mapGetBody(t TplType, buf string) string {
 	}
 	switch t.Name {
 	case "text":
-		return fmt.Sprintf("state, err := GetU8(%s); if err != nil { return \"\", err }; return GetText(%s, state)", buf, buf)
+		return fmt.Sprintf("return GetText(%s)", buf)
 	case "bin":
-		return fmt.Sprintf("state, err := GetU8(%s); if err != nil { return nil, err }; return GetBinInto(%s, state, nil)", buf, buf)
+		return fmt.Sprintf("return GetBin(%s)", buf)
 	case "bool":
 		return fmt.Sprintf("value, err := GetU8(%s); if err != nil { return false, err }; if value > 1 { return false, fmt.Errorf(\"invalid bool: %%d\", value) }; return value != 0, nil", buf)
 	default:
@@ -164,7 +197,15 @@ func (g *GoGenerator) mapGetBody(t TplType, buf string) string {
 func (g *GoGenerator) mapValueSizeBody(t TplType, ref string) string {
 	if t.Kind == TplKindMap && t.Key != nil && t.Value != nil {
 		key, value := g.mapFieldSizeCallbacks(t)
-		return fmt.Sprintf("state, err := ListCountState(len(%s)); if err != nil { return 0, err }; if state == 0 { return 1, nil }; size, err := SizeMapBody(%s, %s, %s); return 1 + size, err", ref, ref, key, value)
+		sizeBody := "SizeMapBody"
+		if needsNullBitmap(*t.Value) {
+			sizeBody = "SizeNullableMapBody"
+		}
+		args := ref + ", " + key + ", " + value
+		if needsNullBitmap(*t.Value) {
+			args = ref + ", " + key + ", func(value " + g.getGoType(*t.Value) + ") bool { return value == nil }, " + value
+		}
+		return fmt.Sprintf("state, err := ListCountState(len(%s)); if err != nil { return 0, err }; if state == 0 { return 1, nil }; size, err := %s(%s); return 1 + size, err", ref, sizeBody, args)
 	}
 	if t.Kind == TplKindList && t.Element != nil {
 		elem := *t.Element

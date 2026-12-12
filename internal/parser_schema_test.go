@@ -76,6 +76,37 @@ func TestParseMalformedGenericTypesRejected(t *testing.T) {
 	}
 }
 
+func TestParseNullableRecursiveTypes(t *testing.T) {
+	p := NewParser(New("" +
+		"Entry {\n" +
+		"  scalar i8 | nil\n" +
+		"  values list<u32 | nil>\n" +
+		"  nullable_map map<text, u32 | nil>\n" +
+		"  nullable_list list<map<text, u32> | nil>\n" +
+		"  optional_map map<text, u32> | nil\n" +
+		"}\n"))
+	schema, err := p.ParseSchema()
+	if err != nil {
+		t.Fatalf("ParseSchema failed: %v", err)
+	}
+	fields := schema.Structs[0].Fields
+	if !fields[0].Type.Nullable || fields[0].Type.Name != "i8" {
+		t.Fatalf("scalar nullable type = %+v", fields[0].Type)
+	}
+	if !fields[1].Type.Element.Nullable || fields[1].Type.Element.Name != "u32" {
+		t.Fatalf("nullable list element = %+v", fields[1].Type)
+	}
+	if !fields[2].Type.Value.Nullable || fields[2].Type.Value.Name != "u32" {
+		t.Fatalf("nullable map value = %+v", fields[2].Type)
+	}
+	if !fields[3].Type.Element.Nullable || fields[3].Type.Element.Kind != TypeRefMap {
+		t.Fatalf("nullable nested map element = %+v", fields[3].Type)
+	}
+	if !fields[4].Type.Nullable || fields[4].Type.Kind != TypeRefMap {
+		t.Fatalf("nullable map field = %+v", fields[4].Type)
+	}
+}
+
 func TestParseSchemaMissingBrace(t *testing.T) {
 	input := `User { id u32`
 	l := New(input)

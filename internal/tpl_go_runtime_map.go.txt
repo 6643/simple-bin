@@ -52,14 +52,18 @@ func SetMapBody[K comparable, V any](buf *bytes.Buffer, values map[K]V, encodeKe
 		entries = append(entries, entry{key: key, encoded: encoded})
 	}
 	slices.SortFunc(entries, func(left, right entry) int { return bytes.Compare(left.encoded, right.encoded) })
+	start := buf.Len()
 	if err := SetU8(buf, uint8(len(entries))); err != nil {
+		buf.Truncate(start)
 		return err
 	}
 	for _, item := range entries {
 		if _, err := buf.Write(item.encoded); err != nil {
+			buf.Truncate(start)
 			return err
 		}
 		if err := setValue(buf, values[item.key]); err != nil {
+			buf.Truncate(start)
 			return fmt.Errorf("map value: %w", err)
 		}
 	}
@@ -67,7 +71,7 @@ func SetMapBody[K comparable, V any](buf *bytes.Buffer, values map[K]V, encodeKe
 }
 
 func GetMapBody[K comparable, V any](buf *bytes.Buffer, count int, getKey func(*bytes.Buffer) (K, error), getValue func(*bytes.Buffer) (V, error)) (map[K]V, error) {
-	if count < 0 || count > 255 {
+	if count <= 0 || count > 255 {
 		return nil, fmt.Errorf("map count is outside u8 range: %d", count)
 	}
 	values := make(map[K]V, count)
@@ -82,6 +86,124 @@ func GetMapBody[K comparable, V any](buf *bytes.Buffer, count int, getKey func(*
 		value, err := getValue(buf)
 		if err != nil {
 			return nil, fmt.Errorf("map value[%d]: %w", i, err)
+		}
+		values[key] = value
+	}
+	return values, nil
+}
+
+func SizeNullableMapBody[K comparable, V any](values map[K]V, encodeKey func(K) ([]byte, error), isNull func(V) bool, sizeValue func(V) (int, error)) (int, error) {
+	if len(values) > 255 {
+		return 0, fmt.Errorf("map count exceeds u8 max: %d", len(values))
+	}
+	if len(values) == 0 {
+		return 0, nil
+	}
+	size := 1 + bitmapSize(len(values))
+	seen := make(map[string]struct{}, len(values))
+	for key, value := range values {
+		encoded, err := encodeKey(key)
+		if err != nil {
+			return 0, fmt.Errorf("map key: %w", err)
+		}
+		canonical := string(encoded)
+		if _, ok := seen[canonical]; ok {
+			return 0, fmt.Errorf("distinct map keys have identical encoded bytes")
+		}
+		seen[canonical] = struct{}{}
+		if !isNull(value) {
+			valueSize, err := sizeValue(value)
+			if err != nil {
+				return 0, fmt.Errorf("map value: %w", err)
+			}
+			size += valueSize
+		}
+		size += len(encoded)
+	}
+	return size, nil
+}
+
+func SetNullableMapBody[K comparable, V any](buf *bytes.Buffer, values map[K]V, encodeKey func(K) ([]byte, error), isNull func(V) bool, setValue func(*bytes.Buffer, V) error) error {
+	if len(values) > 255 {
+		return fmt.Errorf("map count exceeds u8 max: %d", len(values))
+	}
+	if len(values) == 0 {
+		return nil
+	}
+	type entry struct {
+		key     K
+		encoded []byte
+	}
+	entries := make([]entry, 0, len(values))
+	seen := make(map[string]struct{}, len(values))
+	for key := range values {
+		encoded, err := encodeKey(key)
+		if err != nil {
+			return fmt.Errorf("map key: %w", err)
+		}
+		canonical := string(encoded)
+		if _, ok := seen[canonical]; ok {
+			return fmt.Errorf("distinct map keys have identical encoded bytes")
+		}
+		seen[canonical] = struct{}{}
+		entries = append(entries, entry{key: key, encoded: encoded})
+	}
+	slices.SortFunc(entries, func(a, b entry) int { return bytes.Compare(a.encoded, b.encoded) })
+	start := buf.Len()
+	if err := SetU8(buf, uint8(len(entries))); err != nil {
+		return err
+	}
+	bitmap := make([]byte, bitmapSize(len(entries)))
+	for index, item := range entries {
+		if isNull(values[item.key]) {
+			bitmap[index/8] |= 1 << (7 - index%8)
+		}
+	}
+	if _, err := buf.Write(bitmap); err != nil {
+		buf.Truncate(start)
+		return err
+	}
+	for index, item := range entries {
+		if _, err := buf.Write(item.encoded); err != nil {
+			buf.Truncate(start)
+			return err
+		}
+		value := values[item.key]
+		if isNull(value) {
+			continue
+		}
+		if err := setValue(buf, value); err != nil {
+			buf.Truncate(start)
+			return fmt.Errorf("map value[%d]: %w", index, err)
+		}
+	}
+	return nil
+}
+
+func GetNullableMapBody[K comparable, V any](buf *bytes.Buffer, count int, getKey func(*bytes.Buffer) (K, error), getValue func(*bytes.Buffer) (V, error), nullValue func() V) (map[K]V, error) {
+	if count <= 0 || count > 255 {
+		return nil, fmt.Errorf("map count is outside u8 range: %d", count)
+	}
+	bitmap, err := readBitmap(buf, count, "nullable map")
+	if err != nil {
+		return nil, err
+	}
+	values := make(map[K]V, count)
+	for index := 0; index < count; index++ {
+		key, err := getKey(buf)
+		if err != nil {
+			return nil, fmt.Errorf("map key[%d]: %w", index, err)
+		}
+		if _, ok := values[key]; ok {
+			return nil, fmt.Errorf("duplicate decoded map key at entry %d", index)
+		}
+		if bitmapBit(bitmap, index) {
+			values[key] = nullValue()
+			continue
+		}
+		value, err := getValue(buf)
+		if err != nil {
+			return nil, fmt.Errorf("map value[%d]: %w", index, err)
 		}
 		values[key] = value
 	}

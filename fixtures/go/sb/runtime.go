@@ -25,7 +25,7 @@ func HeaderSize(bitCount int) int {
 func headerBitCount(widths []uint8) (int, error) {
 	bitCount := 0
 	for i, width := range widths {
-		if width != 1 && width != 2 {
+		if width > 2 {
 			return 0, fmt.Errorf("header field[%d] invalid width: %d", i, width)
 		}
 		bitCount += int(width)
@@ -50,6 +50,10 @@ func ReadHeader(data []byte, widths []uint8, out []uint8, kind string) error {
 	}
 	reader := NewBitReader(data, bitCount)
 	for i, width := range widths {
+		if width == 0 {
+			out[i] = 0
+			continue
+		}
 		value, err := reader.ReadBits(int(width))
 		if err != nil {
 			return fmt.Errorf("%s field[%d]: %w", kind, i, err)
@@ -77,6 +81,12 @@ func WriteHeader(dst []byte, widths []uint8, values []uint8) error {
 	bitOffset := 0
 	for i, width := range widths {
 		value := values[i]
+		if width == 0 {
+			if value != 0 {
+				return fmt.Errorf("header field[%d] has value %d for zero width", i, value)
+			}
+			continue
+		}
 		maxValue := uint8(0xFF)
 		if width < 8 {
 			maxValue = (1 << width) - 1
@@ -234,6 +244,28 @@ type StructField[T any] struct {
 	Equal    func(*T, *T) bool
 }
 
+func NullableField[T any, V any](label string, get func(*T) V, isNil func(V) bool, isDefault func(V) bool, validate func(V) error, equal func(V, V) bool) StructField[T] {
+	return StructField[T]{
+		Label:  label,
+		IsZero: func(value *T) bool { current := get(value); return !isNil(current) && isDefault(current) },
+		Validate: func(value *T) error {
+			current := get(value)
+			if isNil(current) {
+				return nil
+			}
+			return validate(current)
+		},
+		Equal: func(left, right *T) bool {
+			leftValue, rightValue := get(left), get(right)
+			leftNil, rightNil := isNil(leftValue), isNil(rightValue)
+			if leftNil || rightNil {
+				return leftNil && rightNil
+			}
+			return equal(leftValue, rightValue)
+		},
+	}
+}
+
 type StructMeta[T any] struct {
 	Fields []StructField[T]
 }
@@ -311,7 +343,7 @@ func TextField[T any](label string, get func(*T) string) StructField[T] {
 		Label:  label,
 		IsZero: func(value *T) bool { return get(value) == "" },
 		Validate: func(value *T) error {
-			_, err := TextState(len(get(value)))
+			_, err := SizeText(get(value))
 			return err
 		},
 		Equal: func(left, right *T) bool { return get(left) == get(right) },
@@ -323,7 +355,7 @@ func BinField[T any](label string, get func(*T) []byte) StructField[T] {
 		Label:  label,
 		IsZero: func(value *T) bool { return len(get(value)) == 0 },
 		Validate: func(value *T) error {
-			_, err := BinState(len(get(value)))
+			_, err := SizeBin(get(value))
 			return err
 		},
 		Equal: func(left, right *T) bool { return bytes.Equal(get(left), get(right)) },
@@ -553,45 +585,6 @@ func SetF64(buf *bytes.Buffer, value float64) error {
 	return SetU64(buf, math.Float64bits(value))
 }
 
-func textLengthState(length int) (uint8, error) {
-	if length < 0 {
-		return 0, fmt.Errorf("negative text length: %d", length)
-	}
-	if length == 0 {
-		return StateZero, nil
-	}
-	if length <= 0xFF {
-		return StateU8, nil
-	}
-	if length <= 0xFFFF {
-		return StateU16, nil
-	}
-	return 0, fmt.Errorf("text length exceeds u16 max: %d", length)
-}
-
-func TextState(length int) (uint8, error) {
-	return textLengthState(length)
-}
-
-func BinState(length int) (uint8, error) {
-	if length < 0 {
-		return 0, fmt.Errorf("negative bin length: %d", length)
-	}
-	if length == 0 {
-		return StateZero, nil
-	}
-	if length <= 0xFF {
-		return StateU8, nil
-	}
-	if length <= 0xFFFF {
-		return StateU16, nil
-	}
-	if length <= 0xFFFFFF {
-		return StateU24, nil
-	}
-	return 0, fmt.Errorf("bin length exceeds u24 max: %d", length)
-}
-
 func ListCountState(count int) (uint8, error) {
 	if count < 0 {
 		return 0, fmt.Errorf("negative list count: %d", count)
@@ -605,95 +598,35 @@ func ListCountState(count int) (uint8, error) {
 	return 0, fmt.Errorf("list count exceeds u8 max: %d", count)
 }
 
-func readStateLength(buf *bytes.Buffer, state uint8, max int, kind string) (int, error) {
-	switch state {
-	case StateZero:
-		return 0, nil
-	case StateU8:
-		value, err := GetU8(buf)
-		if err != nil {
-			return 0, err
-		}
-		if value == 0 {
-			return 0, fmt.Errorf("%s state %d encoded zero length", kind, state)
-		}
-		return int(value), nil
-	case StateU16:
-		value, err := GetU16(buf)
-		if err != nil {
-			return 0, err
-		}
-		if value == 0 {
-			return 0, fmt.Errorf("%s state %d encoded zero length", kind, state)
-		}
-		if value <= 0xFF {
-			return 0, fmt.Errorf("%s state %d is not canonical for length %d", kind, state, value)
-		}
-		return int(value), nil
-	case StateU24:
-		if max < 0x10000 {
-			return 0, fmt.Errorf("%s state %d is illegal", kind, state)
-		}
-		value, err := GetU24(buf)
-		if err != nil {
-			return 0, err
-		}
-		if value == 0 {
-			return 0, fmt.Errorf("%s state %d encoded zero length", kind, state)
-		}
-		if value <= 0xFFFF {
-			return 0, fmt.Errorf("%s state %d is not canonical for length %d", kind, state, value)
-		}
-		return int(value), nil
-	default:
-		return 0, fmt.Errorf("invalid %s state: %d", kind, state)
-	}
-}
-
-func GetText(buf *bytes.Buffer, state uint8) (string, error) {
-	length, err := readStateLength(buf, state, 0xFFFF, "text")
+func GetText(buf *bytes.Buffer) (string, error) {
+	length, err := GetU16(buf)
 	if err != nil {
 		return "", err
 	}
 	if length == 0 {
 		return "", nil
 	}
-	if buf.Len() < length {
+	if buf.Len() < int(length) {
 		return "", fmt.Errorf("text body not enough data: %d - %d", buf.Len(), length)
 	}
-	data := buf.Next(length)
+	data := buf.Next(int(length))
 	if !utf8.Valid(data) {
 		return "", fmt.Errorf("text body invalid utf-8")
 	}
 	return string(data), nil
 }
 
-func SetText(buf *bytes.Buffer, state uint8, value string) error {
+func SetText(buf *bytes.Buffer, value string) error {
 	if !utf8.ValidString(value) {
 		return fmt.Errorf("text value invalid utf-8")
 	}
-	canonical, err := TextState(len(value))
-	if err != nil {
+	if len(value) > 0xFFFF {
+		return fmt.Errorf("text length exceeds u16 max: %d", len(value))
+	}
+	if err := SetU16(buf, uint16(len(value))); err != nil {
 		return err
 	}
-	if state != canonical {
-		return fmt.Errorf("text state %d is not canonical for length %d", state, len(value))
-	}
-	switch state {
-	case StateZero:
-		return nil
-	case StateU8:
-		if err := SetU8(buf, uint8(len(value))); err != nil {
-			return err
-		}
-	case StateU16:
-		if err := SetU16(buf, uint16(len(value))); err != nil {
-			return err
-		}
-	default:
-		return fmt.Errorf("invalid text state: %d", state)
-	}
-	_, err = buf.WriteString(value)
+	_, err := buf.WriteString(value)
 	return err
 }
 
@@ -701,20 +634,10 @@ func SizeText(value string) (int, error) {
 	if !utf8.ValidString(value) {
 		return 0, fmt.Errorf("text value invalid utf-8")
 	}
-	state, err := TextState(len(value))
-	if err != nil {
-		return 0, err
+	if len(value) > 0xFFFF {
+		return 0, fmt.Errorf("text length exceeds u16 max: %d", len(value))
 	}
-	switch state {
-	case StateZero:
-		return 0, nil
-	case StateU8:
-		return 1 + len(value), nil
-	case StateU16:
-		return 2 + len(value), nil
-	default:
-		return 0, fmt.Errorf("invalid text state: %d", state)
-	}
+	return 2 + len(value), nil
 }
 
 func GetBoolListInto(buf *bytes.Buffer, state uint8, dst []bool) ([]bool, error) {
@@ -781,8 +704,8 @@ func SizeBoolList(values []bool) (int, error) {
 	return 1 + bitmapSize(len(values)), nil
 }
 
-func GetBinInto(buf *bytes.Buffer, state uint8, dst []byte) ([]byte, error) {
-	length, err := readStateLength(buf, state, 0xFFFFFF, "bin")
+func GetBinInto(buf *bytes.Buffer, dst []byte) ([]byte, error) {
+	length, err := GetU16(buf)
 	if err != nil {
 		return nil, err
 	}
@@ -792,65 +715,36 @@ func GetBinInto(buf *bytes.Buffer, state uint8, dst []byte) ([]byte, error) {
 		}
 		return nil, nil
 	}
-	if buf.Len() < length {
+	if buf.Len() < int(length) {
 		return nil, fmt.Errorf("bin body not enough data: %d - %d", buf.Len(), length)
 	}
-	if cap(dst) >= length {
-		dst = dst[:length]
+	if cap(dst) >= int(length) {
+		dst = dst[:int(length)]
 	} else {
-		dst = make([]byte, length)
+		dst = make([]byte, int(length))
 	}
-	copy(dst, buf.Next(length))
+	copy(dst, buf.Next(int(length)))
 	return dst, nil
 }
 
-func SetBin(buf *bytes.Buffer, state uint8, value []byte) error {
-	canonical, err := BinState(len(value))
-	if err != nil {
+func GetBin(buf *bytes.Buffer) ([]byte, error) { return GetBinInto(buf, nil) }
+
+func SetBin(buf *bytes.Buffer, value []byte) error {
+	if len(value) > 0xFFFF {
+		return fmt.Errorf("bin length exceeds u16 max: %d", len(value))
+	}
+	if err := SetU16(buf, uint16(len(value))); err != nil {
 		return err
 	}
-	if state != canonical {
-		return fmt.Errorf("bin state %d is not canonical for length %d", state, len(value))
-	}
-	switch state {
-	case StateZero:
-		return nil
-	case StateU8:
-		if err := SetU8(buf, uint8(len(value))); err != nil {
-			return err
-		}
-	case StateU16:
-		if err := SetU16(buf, uint16(len(value))); err != nil {
-			return err
-		}
-	case StateU24:
-		if err := SetU24(buf, uint32(len(value))); err != nil {
-			return err
-		}
-	default:
-		return fmt.Errorf("invalid bin state: %d", state)
-	}
-	_, err = buf.Write(value)
+	_, err := buf.Write(value)
 	return err
 }
 
 func SizeBin(value []byte) (int, error) {
-	state, err := BinState(len(value))
-	if err != nil {
-		return 0, err
+	if len(value) > 0xFFFF {
+		return 0, fmt.Errorf("bin length exceeds u16 max: %d", len(value))
 	}
-	switch state {
-	case StateZero:
-		return 0, nil
-	case StateU8:
-		return 1 + len(value), nil
-	case StateU16:
-		return 2 + len(value), nil
-	case StateU24:
-		return 3 + len(value), nil
-	default:
-		return 0, fmt.Errorf("invalid bin state: %d", state)
-	}
+	return 2 + len(value), nil
 }
 
 func GetBinListInto(buf *bytes.Buffer, state uint8, dst [][]byte) ([][]byte, error) {
@@ -864,17 +758,13 @@ func GetBinListInto(buf *bytes.Buffer, state uint8, dst [][]byte) ([][]byte, err
 		}
 		return nil, nil
 	}
-	states, err := readStateBlock(buf, count, "bin list state block")
-	if err != nil {
-		return nil, err
-	}
 	if cap(dst) >= count {
 		dst = dst[:count]
 	} else {
 		dst = make([][]byte, count)
 	}
-	for i, itemState := range states {
-		item, itemErr := GetBinInto(buf, itemState, dst[i])
+	for i := range dst {
+		item, itemErr := GetBinInto(buf, dst[i])
 		if itemErr != nil {
 			return nil, fmt.Errorf("bin list[%d]: %w", i, itemErr)
 		}
@@ -894,26 +784,8 @@ func SetBinList(buf *bytes.Buffer, state uint8, values [][]byte) error {
 	if err := setListCount(buf, state, len(values)); err != nil {
 		return err
 	}
-	if len(values) == 0 {
-		return nil
-	}
-	states := make([]uint8, len(values))
 	for i, item := range values {
-		itemState, itemErr := BinState(len(item))
-		if itemErr != nil {
-			return fmt.Errorf("bin list[%d]: %w", i, itemErr)
-		}
-		states[i] = itemState
-	}
-	header, err := writeStateBlock(states)
-	if err != nil {
-		return err
-	}
-	if _, err := buf.Write(header); err != nil {
-		return err
-	}
-	for i, item := range values {
-		if err := SetBin(buf, states[i], item); err != nil {
+		if err := SetBin(buf, item); err != nil {
 			return fmt.Errorf("bin list[%d]: %w", i, err)
 		}
 	}
@@ -928,7 +800,7 @@ func SizeBinList(values [][]byte) (int, error) {
 	if state == StateZero {
 		return 0, nil
 	}
-	size := 1 + itemHeaderSize(len(values))
+	size := 1
 	for i, item := range values {
 		itemSize, itemErr := SizeBin(item)
 		if itemErr != nil {
@@ -1221,6 +1093,86 @@ func SizeDefaultPtrList[T any](values []*T, typeName string, validate func(*T) e
 	return size, nil
 }
 
+func SizeNullableList[T any](values []T, isNull func(T) bool, sizeItem func(T) (int, error)) (int, error) {
+	state, err := ListCountState(len(values))
+	if err != nil || state == StateZero {
+		return 0, err
+	}
+	size := 1 + bitmapSize(len(values))
+	for index, value := range values {
+		if isNull(value) {
+			continue
+		}
+		itemSize, itemErr := sizeItem(value)
+		if itemErr != nil {
+			return 0, fmt.Errorf("nullable list[%d]: %w", index, itemErr)
+		}
+		size += itemSize
+	}
+	return size, nil
+}
+
+func SetNullableList[T any](buf *bytes.Buffer, state uint8, values []T, isNull func(T) bool, sizeItem func(T) (int, error), setItem func(*bytes.Buffer, T) error) error {
+	canonical, err := ListCountState(len(values))
+	if err != nil {
+		return err
+	}
+	if state != canonical {
+		return fmt.Errorf("nullable list state %d is not canonical for count %d", state, len(values))
+	}
+	if err := setListCount(buf, state, len(values)); err != nil || len(values) == 0 {
+		return err
+	}
+	bitmap := make([]byte, bitmapSize(len(values)))
+	for index, value := range values {
+		if isNull(value) {
+			bitmap[index/8] |= 1 << (7 - index%8)
+		}
+	}
+	if _, err := buf.Write(bitmap); err != nil {
+		return err
+	}
+	for index, value := range values {
+		if isNull(value) {
+			continue
+		}
+		if _, err := sizeItem(value); err != nil {
+			return fmt.Errorf("nullable list[%d]: %w", index, err)
+		}
+		if err := setItem(buf, value); err != nil {
+			return fmt.Errorf("nullable list[%d]: %w", index, err)
+		}
+	}
+	return nil
+}
+
+func GetNullableList[T any](buf *bytes.Buffer, state uint8, getItem func(*bytes.Buffer) (T, error), nullValue func() T) ([]T, error) {
+	count, err := getListCount(buf, state)
+	if err != nil {
+		return nil, err
+	}
+	if count == 0 {
+		return []T{}, nil
+	}
+	bitmap, err := readBitmap(buf, count, "nullable list")
+	if err != nil {
+		return nil, err
+	}
+	values := make([]T, count)
+	for index := range values {
+		if bitmapBit(bitmap, index) {
+			values[index] = nullValue()
+			continue
+		}
+		value, itemErr := getItem(buf)
+		if itemErr != nil {
+			return nil, fmt.Errorf("nullable list[%d]: %w", index, itemErr)
+		}
+		values[index] = value
+	}
+	return values, nil
+}
+
 func readStateBlock(buf *bytes.Buffer, count int, kind string) ([]uint8, error) {
 	size := itemHeaderSize(count)
 	if buf.Len() < size {
@@ -1271,17 +1223,13 @@ func GetTextListInto(buf *bytes.Buffer, state uint8, dst []string) ([]string, er
 		}
 		return nil, nil
 	}
-	states, err := readStateBlock(buf, count, "text list state block")
-	if err != nil {
-		return nil, err
-	}
 	if cap(dst) >= count {
 		dst = dst[:count]
 	} else {
 		dst = make([]string, count)
 	}
-	for i, itemState := range states {
-		item, itemErr := GetText(buf, itemState)
+	for i := range dst {
+		item, itemErr := GetText(buf)
 		if itemErr != nil {
 			return nil, fmt.Errorf("text list[%d]: %w", i, itemErr)
 		}
@@ -1304,23 +1252,8 @@ func SetTextList(buf *bytes.Buffer, state uint8, values []string) error {
 	if len(values) == 0 {
 		return nil
 	}
-	states := make([]uint8, len(values))
 	for i, item := range values {
-		itemState, itemErr := TextState(len(item))
-		if itemErr != nil {
-			return fmt.Errorf("text list[%d]: %w", i, itemErr)
-		}
-		states[i] = itemState
-	}
-	header, err := writeStateBlock(states)
-	if err != nil {
-		return err
-	}
-	if _, err := buf.Write(header); err != nil {
-		return err
-	}
-	for i, item := range values {
-		if err := SetText(buf, states[i], item); err != nil {
+		if err := SetText(buf, item); err != nil {
 			return fmt.Errorf("text list[%d]: %w", i, err)
 		}
 	}
@@ -1335,7 +1268,7 @@ func SizeTextList(values []string) (int, error) {
 	if state == StateZero {
 		return 0, nil
 	}
-	size := 1 + itemHeaderSize(len(values))
+	size := 1
 	for i, item := range values {
 		itemSize, itemErr := SizeText(item)
 		if itemErr != nil {
@@ -1345,6 +1278,7 @@ func SizeTextList(values []string) (int, error) {
 	}
 	return size, nil
 }
+
 func SizeMapBody[K comparable, V any](values map[K]V, encodeKey func(K) ([]byte, error), sizeValue func(V) (int, error)) (int, error) {
 	if len(values) > 255 {
 		return 0, fmt.Errorf("map count exceeds u8 max: %d", len(values))
@@ -1399,14 +1333,18 @@ func SetMapBody[K comparable, V any](buf *bytes.Buffer, values map[K]V, encodeKe
 		entries = append(entries, entry{key: key, encoded: encoded})
 	}
 	slices.SortFunc(entries, func(left, right entry) int { return bytes.Compare(left.encoded, right.encoded) })
+	start := buf.Len()
 	if err := SetU8(buf, uint8(len(entries))); err != nil {
+		buf.Truncate(start)
 		return err
 	}
 	for _, item := range entries {
 		if _, err := buf.Write(item.encoded); err != nil {
+			buf.Truncate(start)
 			return err
 		}
 		if err := setValue(buf, values[item.key]); err != nil {
+			buf.Truncate(start)
 			return fmt.Errorf("map value: %w", err)
 		}
 	}
@@ -1414,7 +1352,7 @@ func SetMapBody[K comparable, V any](buf *bytes.Buffer, values map[K]V, encodeKe
 }
 
 func GetMapBody[K comparable, V any](buf *bytes.Buffer, count int, getKey func(*bytes.Buffer) (K, error), getValue func(*bytes.Buffer) (V, error)) (map[K]V, error) {
-	if count < 0 || count > 255 {
+	if count <= 0 || count > 255 {
 		return nil, fmt.Errorf("map count is outside u8 range: %d", count)
 	}
 	values := make(map[K]V, count)
@@ -1429,6 +1367,124 @@ func GetMapBody[K comparable, V any](buf *bytes.Buffer, count int, getKey func(*
 		value, err := getValue(buf)
 		if err != nil {
 			return nil, fmt.Errorf("map value[%d]: %w", i, err)
+		}
+		values[key] = value
+	}
+	return values, nil
+}
+
+func SizeNullableMapBody[K comparable, V any](values map[K]V, encodeKey func(K) ([]byte, error), isNull func(V) bool, sizeValue func(V) (int, error)) (int, error) {
+	if len(values) > 255 {
+		return 0, fmt.Errorf("map count exceeds u8 max: %d", len(values))
+	}
+	if len(values) == 0 {
+		return 0, nil
+	}
+	size := 1 + bitmapSize(len(values))
+	seen := make(map[string]struct{}, len(values))
+	for key, value := range values {
+		encoded, err := encodeKey(key)
+		if err != nil {
+			return 0, fmt.Errorf("map key: %w", err)
+		}
+		canonical := string(encoded)
+		if _, ok := seen[canonical]; ok {
+			return 0, fmt.Errorf("distinct map keys have identical encoded bytes")
+		}
+		seen[canonical] = struct{}{}
+		if !isNull(value) {
+			valueSize, err := sizeValue(value)
+			if err != nil {
+				return 0, fmt.Errorf("map value: %w", err)
+			}
+			size += valueSize
+		}
+		size += len(encoded)
+	}
+	return size, nil
+}
+
+func SetNullableMapBody[K comparable, V any](buf *bytes.Buffer, values map[K]V, encodeKey func(K) ([]byte, error), isNull func(V) bool, setValue func(*bytes.Buffer, V) error) error {
+	if len(values) > 255 {
+		return fmt.Errorf("map count exceeds u8 max: %d", len(values))
+	}
+	if len(values) == 0 {
+		return nil
+	}
+	type entry struct {
+		key     K
+		encoded []byte
+	}
+	entries := make([]entry, 0, len(values))
+	seen := make(map[string]struct{}, len(values))
+	for key := range values {
+		encoded, err := encodeKey(key)
+		if err != nil {
+			return fmt.Errorf("map key: %w", err)
+		}
+		canonical := string(encoded)
+		if _, ok := seen[canonical]; ok {
+			return fmt.Errorf("distinct map keys have identical encoded bytes")
+		}
+		seen[canonical] = struct{}{}
+		entries = append(entries, entry{key: key, encoded: encoded})
+	}
+	slices.SortFunc(entries, func(a, b entry) int { return bytes.Compare(a.encoded, b.encoded) })
+	start := buf.Len()
+	if err := SetU8(buf, uint8(len(entries))); err != nil {
+		return err
+	}
+	bitmap := make([]byte, bitmapSize(len(entries)))
+	for index, item := range entries {
+		if isNull(values[item.key]) {
+			bitmap[index/8] |= 1 << (7 - index%8)
+		}
+	}
+	if _, err := buf.Write(bitmap); err != nil {
+		buf.Truncate(start)
+		return err
+	}
+	for index, item := range entries {
+		if _, err := buf.Write(item.encoded); err != nil {
+			buf.Truncate(start)
+			return err
+		}
+		value := values[item.key]
+		if isNull(value) {
+			continue
+		}
+		if err := setValue(buf, value); err != nil {
+			buf.Truncate(start)
+			return fmt.Errorf("map value[%d]: %w", index, err)
+		}
+	}
+	return nil
+}
+
+func GetNullableMapBody[K comparable, V any](buf *bytes.Buffer, count int, getKey func(*bytes.Buffer) (K, error), getValue func(*bytes.Buffer) (V, error), nullValue func() V) (map[K]V, error) {
+	if count <= 0 || count > 255 {
+		return nil, fmt.Errorf("map count is outside u8 range: %d", count)
+	}
+	bitmap, err := readBitmap(buf, count, "nullable map")
+	if err != nil {
+		return nil, err
+	}
+	values := make(map[K]V, count)
+	for index := 0; index < count; index++ {
+		key, err := getKey(buf)
+		if err != nil {
+			return nil, fmt.Errorf("map key[%d]: %w", index, err)
+		}
+		if _, ok := values[key]; ok {
+			return nil, fmt.Errorf("duplicate decoded map key at entry %d", index)
+		}
+		if bitmapBit(bitmap, index) {
+			values[key] = nullValue()
+			continue
+		}
+		value, err := getValue(buf)
+		if err != nil {
+			return nil, fmt.Errorf("map value[%d]: %w", index, err)
 		}
 		values[key] = value
 	}

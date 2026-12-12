@@ -279,3 +279,83 @@ func SizeDefaultPtrList[T any](values []*T, typeName string, validate func(*T) e
 	}
 	return size, nil
 }
+
+func SizeNullableList[T any](values []T, isNull func(T) bool, sizeItem func(T) (int, error)) (int, error) {
+	state, err := ListCountState(len(values))
+	if err != nil || state == StateZero {
+		return 0, err
+	}
+	size := 1 + bitmapSize(len(values))
+	for index, value := range values {
+		if isNull(value) {
+			continue
+		}
+		itemSize, itemErr := sizeItem(value)
+		if itemErr != nil {
+			return 0, fmt.Errorf("nullable list[%d]: %w", index, itemErr)
+		}
+		size += itemSize
+	}
+	return size, nil
+}
+
+func SetNullableList[T any](buf *bytes.Buffer, state uint8, values []T, isNull func(T) bool, sizeItem func(T) (int, error), setItem func(*bytes.Buffer, T) error) error {
+	canonical, err := ListCountState(len(values))
+	if err != nil {
+		return err
+	}
+	if state != canonical {
+		return fmt.Errorf("nullable list state %d is not canonical for count %d", state, len(values))
+	}
+	if err := setListCount(buf, state, len(values)); err != nil || len(values) == 0 {
+		return err
+	}
+	bitmap := make([]byte, bitmapSize(len(values)))
+	for index, value := range values {
+		if isNull(value) {
+			bitmap[index/8] |= 1 << (7 - index%8)
+		}
+	}
+	if _, err := buf.Write(bitmap); err != nil {
+		return err
+	}
+	for index, value := range values {
+		if isNull(value) {
+			continue
+		}
+		if _, err := sizeItem(value); err != nil {
+			return fmt.Errorf("nullable list[%d]: %w", index, err)
+		}
+		if err := setItem(buf, value); err != nil {
+			return fmt.Errorf("nullable list[%d]: %w", index, err)
+		}
+	}
+	return nil
+}
+
+func GetNullableList[T any](buf *bytes.Buffer, state uint8, getItem func(*bytes.Buffer) (T, error), nullValue func() T) ([]T, error) {
+	count, err := getListCount(buf, state)
+	if err != nil {
+		return nil, err
+	}
+	if count == 0 {
+		return []T{}, nil
+	}
+	bitmap, err := readBitmap(buf, count, "nullable list")
+	if err != nil {
+		return nil, err
+	}
+	values := make([]T, count)
+	for index := range values {
+		if bitmapBit(bitmap, index) {
+			values[index] = nullValue()
+			continue
+		}
+		value, itemErr := getItem(buf)
+		if itemErr != nil {
+			return nil, fmt.Errorf("nullable list[%d]: %w", index, itemErr)
+		}
+		values[index] = value
+	}
+	return values, nil
+}

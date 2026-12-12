@@ -2,6 +2,7 @@ package sb
 
 import (
 	"bytes"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"testing"
@@ -17,13 +18,9 @@ func isZeroGameVectorForTest(v gameVectorForTest) bool {
 }
 
 func encodeGameWireForTest(id uint32, name string) ([]byte, error) {
-	widths := []uint8{1, 2}
-	nameState, err := TextState(len(name))
-	if err != nil {
-		return nil, err
-	}
-	header := make([]byte, HeaderSize(3))
-	if err := WriteHeader(header, widths, []uint8{boolToState1ForTest(id != 0), nameState}); err != nil {
+	widths := []uint8{1}
+	header := make([]byte, HeaderSize(1))
+	if err := WriteHeader(header, widths, []uint8{boolToState1ForTest(id != 0)}); err != nil {
 		return nil, err
 	}
 	buf := bytes.NewBuffer(header)
@@ -32,19 +29,19 @@ func encodeGameWireForTest(id uint32, name string) ([]byte, error) {
 			return nil, err
 		}
 	}
-	if err := SetText(buf, nameState, name); err != nil {
+	if err := SetText(buf, name); err != nil {
 		return nil, err
 	}
 	return bytes.Clone(buf.Bytes()), nil
 }
 
 func decodeGameWireForTest(buf *bytes.Buffer) (uint32, string, error) {
-	header := buf.Next(HeaderSize(3))
-	if len(header) != HeaderSize(3) {
+	header := buf.Next(HeaderSize(1))
+	if len(header) != HeaderSize(1) {
 		return 0, "", bytes.ErrTooLarge
 	}
-	states := make([]uint8, 2)
-	if err := ReadHeader(header, []uint8{1, 2}, states, "Game header"); err != nil {
+	states := make([]uint8, 1)
+	if err := ReadHeader(header, []uint8{1}, states, "Game header"); err != nil {
 		return 0, "", err
 	}
 	var id uint32
@@ -55,7 +52,7 @@ func decodeGameWireForTest(buf *bytes.Buffer) (uint32, string, error) {
 		}
 		id = value
 	}
-	name, err := GetText(buf, states[1])
+	name, err := GetText(buf)
 	if err != nil {
 		return 0, "", err
 	}
@@ -113,9 +110,9 @@ func TestProtocolGoldenVectors(t *testing.T) {
 			text string
 			want []byte
 		}{
-			{name: "id zero name lol", id: 0, text: "lol", want: []byte{0x20, 0x03, 0x6C, 0x6F, 0x6C}},
-			{name: "id seven name empty", id: 7, text: "", want: []byte{0x80, 0x07, 0x00, 0x00, 0x00}},
-			{name: "id seven name lol", id: 7, text: "lol", want: []byte{0xA0, 0x07, 0x00, 0x00, 0x00, 0x03, 0x6C, 0x6F, 0x6C}},
+			{name: "id zero name lol", id: 0, text: "lol", want: []byte{0x00, 0x03, 0x00, 0x6C, 0x6F, 0x6C}},
+			{name: "id seven name empty", id: 7, text: "", want: []byte{0x80, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00}},
+			{name: "id seven name lol", id: 7, text: "lol", want: []byte{0x80, 0x07, 0x00, 0x00, 0x00, 0x03, 0x00, 0x6C, 0x6F, 0x6C}},
 		}
 
 		for _, tc := range cases {
@@ -159,7 +156,7 @@ func TestProtocolGoldenVectors(t *testing.T) {
 		}
 	})
 
-	t.Run("text list item header block", func(t *testing.T) {
+	t.Run("state block helper packing", func(t *testing.T) {
 		header, err := writeStateBlock([]uint8{StateU8, StateZero, StateU16, StateU8, StateZero})
 		if err != nil {
 			t.Fatalf("writeStateBlock failed: %v", err)
@@ -261,7 +258,7 @@ func TestSetTextRejectsInvalidUTF8(t *testing.T) {
 	buf := &bytes.Buffer{}
 	value := string([]byte{0xff})
 
-	err := SetText(buf, StateU8, value)
+	err := SetText(buf, value)
 	if err == nil {
 		t.Fatalf("SetText should reject invalid UTF-8")
 	}
@@ -270,7 +267,7 @@ func TestSetTextRejectsInvalidUTF8(t *testing.T) {
 func TestGetTextRejectsInvalidUTF8(t *testing.T) {
 	buf := bytes.NewBuffer([]byte{0x01, 0xff})
 
-	_, err := GetText(buf, StateU8)
+	_, err := GetText(buf)
 	if err == nil {
 		t.Fatalf("GetText should reject invalid UTF-8")
 	}
@@ -280,11 +277,11 @@ func TestTextRoundTripPreservesValidUTF8(t *testing.T) {
 	buf := &bytes.Buffer{}
 	value := "你好, runtime"
 
-	if err := SetText(buf, StateU8, value); err != nil {
+	if err := SetText(buf, value); err != nil {
 		t.Fatalf("SetText failed: %v", err)
 	}
 
-	got, err := GetText(bytes.NewBuffer(buf.Bytes()), StateU8)
+	got, err := GetText(bytes.NewBuffer(buf.Bytes()))
 	if err != nil {
 		t.Fatalf("GetText failed: %v", err)
 	}
@@ -323,7 +320,7 @@ func TestExistingListWireBytesRemainStable(t *testing.T) {
 	if err := SetRecharge(&buf, value); err != nil {
 		t.Fatal(err)
 	}
-	want := []byte{0x28, 0x02, 0x40, 0x06, 0x02, 0x10, 0x01, 'x'}
+	want := []byte{0x28, 0x02, 0x40, 0x06, 0x02, 0x00, 0x00, 0x01, 0x00, 'x'}
 	if !bytes.Equal(buf.Bytes(), want) {
 		t.Fatalf("list wire bytes changed: got %x, want %x", buf.Bytes(), want)
 	}
@@ -336,9 +333,61 @@ func TestExistingListWireBytesRemainStable(t *testing.T) {
 	if err := SetSim(&buf, sim); err != nil {
 		t.Fatal(err)
 	}
-	want = []byte{0x00, 0x00, 0x00, 0x02, 0x80, 0x04, 0xd0, 0x01, 0, 0, 0, 0x02, 0, 0, 0, 0x03, 0, 0, 0, 0x02, 0x40, 0xa0, 0, 0x07, 0, 0, 0, 0x01, 0x78}
+	want = []byte{0x00, 0x00, 0x02, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0xd0, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x02, 0x40, 0x80, 0x07, 0x00, 0x00, 0x00, 0x01, 0x00, 0x78, 0x00, 0x00, 0x00, 0x00}
 	if !bytes.Equal(buf.Bytes(), want) {
 		t.Fatalf("scalar/struct list wire bytes changed: got %x, want %x", buf.Bytes(), want)
+	}
+}
+
+func TestNullableFixtureAndDirectAPIWireVectors(t *testing.T) {
+	decodeHex := func(value string) []byte {
+		t.Helper()
+		decoded, err := hex.DecodeString(value)
+		if err != nil {
+			t.Fatalf("decode golden hex failed: %v", err)
+		}
+		return decoded
+	}
+
+	fixture := &NullableFixture{
+		Scalar: ptrValue(uint32(0)),
+		Status: ptrValue(SimOperatorZz),
+		Info:   &SimInfo{Id: 7, Title: "nullable"},
+		Items:  []*uint32{nil, ptrValue(uint32(0)), ptrValue(uint32(9))},
+		Values: map[string]*uint32{"z": nil, "aa": ptrValue(uint32(0))},
+		Titles: map[string]string{"empty": ""},
+	}
+	var fixtureWire bytes.Buffer
+	if err := SetNullableFixture(&fixtureWire, fixture); err != nil {
+		t.Fatalf("SetNullableFixture failed: %v", err)
+	}
+	wantFixture := decodeHex("002a80800700000008006e756c6c61626c650000000003800000000009000000028001007a0200616100000000010500656d7074790000")
+	if !bytes.Equal(fixtureWire.Bytes(), wantFixture) {
+		t.Fatalf("nullable fixture wire = %x want %x", fixtureWire.Bytes(), wantFixture)
+	}
+
+	cases := []struct {
+		name string
+		wire func() ([]byte, error)
+		want string
+	}{
+		{name: "nullable scalar null", wire: nullableU32WireCase("scalar", nil).encode, want: "80"},
+		{name: "nullable scalar default", wire: nullableU32WireCase("scalar", ptrValue(uint32(0))).encode, want: "0000000000"},
+		{name: "nullable API null and null map", wire: nullableEchoRequestWireCase("api", nil, nil).encode, want: "8000"},
+		{name: "nullable API default and empty map", wire: nullableEchoRequestWireCase("api", ptrValue(uint32(0)), nil).encode, want: "000000000000"},
+		{name: "nullable empty-like map null", wire: nullableMapTextWireCase("map", nil).encode, want: "00"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := tc.wire()
+			if err != nil {
+				t.Fatalf("encode failed: %v", err)
+			}
+			want := decodeHex(tc.want)
+			if !bytes.Equal(got, want) {
+				t.Fatalf("wire = %x want %x", got, want)
+			}
+		})
 	}
 }
 
@@ -394,7 +443,7 @@ func TestMapFixtureEmptyDuplicateAndCountBounds(t *testing.T) {
 	if got, want := empty.Bytes(), []byte{0, 0}; !bytes.Equal(got, want) {
 		t.Fatalf("empty map encoding = %x, want %x", got, want)
 	}
-	if _, err := ReadMapFixture(bytes.NewBuffer([]byte{0x40, 2, 1, 1, 'a', 1, 0, 0, 0, 1, 1, 'a', 2, 0, 0, 0})); err == nil {
+	if _, err := ReadMapFixture(bytes.NewBuffer([]byte{0x40, 0, 2, 1, 0, 'a', 1, 0, 0, 0, 1, 0, 'a', 2, 0, 0, 0})); err == nil {
 		t.Fatal("duplicate wire map key was accepted")
 	}
 
@@ -435,26 +484,25 @@ func TestMapFixtureEnumDefaultKeyEqualityAfterRoundTrip(t *testing.T) {
 }
 
 func TestRuntimeRejectsNonCanonicalStates(t *testing.T) {
-	t.Run("text u16 for short payload", func(t *testing.T) {
+	t.Run("text fixed u16 length", func(t *testing.T) {
 		buf := bytes.NewBuffer([]byte{0x03, 0x00, 'l', 'o', 'l'})
-
-		_, err := GetText(buf, StateU16)
-		if err == nil {
-			t.Fatalf("GetText should reject non-canonical state")
+		got, err := GetText(buf)
+		if err != nil {
+			t.Fatalf("GetText failed: %v", err)
 		}
-		if got, want := err.Error(), "text state 2 is not canonical for length 3"; got != want {
-			t.Fatalf("error = %q want %q", got, want)
+		if got != "lol" {
+			t.Fatalf("text = %q want lol", got)
 		}
 	})
 
-	t.Run("bin u16 for short payload", func(t *testing.T) {
-		buf := bytes.NewBuffer([]byte{0x03, 0x00, 0x09, 0x08, 0x07})
+	t.Run("bin truncated fixed u16 payload", func(t *testing.T) {
+		buf := bytes.NewBuffer([]byte{0x03, 0x00, 0x09, 0x08})
 
-		_, err := GetBinInto(buf, StateU16, nil)
+		_, err := GetBinInto(buf, nil)
 		if err == nil {
-			t.Fatalf("GetBinInto should reject non-canonical state")
+			t.Fatalf("GetBinInto should reject truncated payload")
 		}
-		if got, want := err.Error(), "bin state 2 is not canonical for length 3"; got != want {
+		if got, want := err.Error(), "bin body not enough data: 2 - 3"; got != want {
 			t.Fatalf("error = %q want %q", got, want)
 		}
 	})

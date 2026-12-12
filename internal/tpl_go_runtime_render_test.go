@@ -43,7 +43,9 @@ func TestGoRuntimeMapBodyBehavior(t *testing.T) {
 
 import (
 	"bytes"
+	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -67,6 +69,17 @@ func TestSortedMapAndAnyInputOrder(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(decoded, values) { t.Fatalf("unsorted decoded = %v, %v", decoded, err) }
 }
 
+func TestHeaderSupportsZeroWidthFields(t *testing.T) {
+	widths := []uint8{0, 1}
+	var header [1]byte
+	if err := WriteHeader(header[:], widths, []uint8{0, 1}); err != nil { t.Fatal(err) }
+	if header[0] != 0x80 { t.Fatalf("header = %02x, want 80", header[0]) }
+	var values [2]uint8
+	if err := ReadHeader(header[:], widths, values[:], "header"); err != nil { t.Fatal(err) }
+	if values != [2]uint8{0, 1} { t.Fatalf("states = %v", values) }
+	if err := WriteHeader(header[:], widths, []uint8{1, 1}); err == nil { t.Fatal("zero-width state accepted nonzero value") }
+}
+
 func TestMapCollisionsDuplicatesAndCounts(t *testing.T) {
 	collision := map[int]byte{1: 1, 257: 2}
 	if _, err := SizeMapBody(collision, byteKey, func(byte) (int, error) { return 1, nil }); err == nil { t.Fatal("SizeMapBody accepted encoded-key collision") }
@@ -74,10 +87,14 @@ func TestMapCollisionsDuplicatesAndCounts(t *testing.T) {
 	if err := SetMapBody(&buf, collision, byteKey, byteValue); err == nil { t.Fatal("SetMapBody accepted encoded-key collision") }
 	duplicate := bytes.NewBuffer([]byte{1, 11, 1, 22})
 	if _, err := GetMapBody(duplicate, 2, intKey, readByte); err == nil { t.Fatal("GetMapBody accepted duplicate decoded keys") }
+	if _, err := GetMapBody(bytes.NewBuffer(nil), 0, intKey, readByte); err == nil { t.Fatal("GetMapBody accepted zero body count") }
 	emptySize, err := SizeMapBody(map[int]byte{}, byteKey, func(byte) (int, error) { return 1, nil })
 	if err != nil || emptySize != 0 { t.Fatalf("empty map size = %d, %v", emptySize, err) }
 	var emptyBuffer bytes.Buffer
 	if err := SetMapBody(&emptyBuffer, map[int]byte{}, byteKey, byteValue); err != nil || emptyBuffer.Len() != 0 { t.Fatalf("empty map output = %v, %v", emptyBuffer.Bytes(), err) }
+	partial := bytes.NewBuffer([]byte{0xAA})
+	if err := SetMapBody(partial, map[int]byte{1: 1}, byteKey, func(*bytes.Buffer, byte) error { return errors.New("set failed") }); err == nil { t.Fatal("SetMapBody swallowed value callback error") }
+	if !bytes.Equal(partial.Bytes(), []byte{0xAA}) { t.Fatalf("SetMapBody left partial output after failure: %v", partial.Bytes()) }
 	max := make(map[int]byte, 255)
 	for i := 0; i < 255; i++ { max[i] = byte(i) }
 	if _, err := SizeMapBody(max, byteKey, func(byte) (int, error) { return 1, nil }); err != nil { t.Fatal(err) }
@@ -100,6 +117,33 @@ func TestNestedValueListsAndTruncatedInput(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(decoded, nested) { t.Fatalf("nested decoded = %v, %v", decoded, err) }
 	if _, err := GetValueList(bytes.NewBuffer([]byte{2, 1}), 1, get); err == nil { t.Fatal("GetValueList accepted truncated input") }
 	if _, err := GetMapBody(bytes.NewBuffer([]byte{1}), 1, intKey, readByte); err == nil { t.Fatal("GetMapBody accepted truncated input") }
+}
+
+func TestTextAndBinUseFixedU16Lengths(t *testing.T) {
+	for _, testCase := range []struct { value string; want []byte }{
+		{"", []byte{0, 0}},
+		{"a", []byte{1, 0, 'a'}},
+	} {
+		var buf bytes.Buffer
+		if err := SetText(&buf, testCase.value); err != nil { t.Fatal(err) }
+		if !bytes.Equal(buf.Bytes(), testCase.want) { t.Fatalf("SetText(%q) = %v, want %v", testCase.value, buf.Bytes(), testCase.want) }
+		decoded, err := GetText(&buf)
+		if err != nil || decoded != testCase.value { t.Fatalf("GetText(%q) = %q, %v", testCase.value, decoded, err) }
+	}
+	largeText := strings.Repeat("x", 256)
+	var textBuf bytes.Buffer
+	if err := SetText(&textBuf, largeText); err != nil { t.Fatal(err) }
+	if !bytes.Equal(textBuf.Bytes()[:2], []byte{0, 1}) { t.Fatalf("256-byte text prefix = %v", textBuf.Bytes()[:2]) }
+
+	for _, value := range [][]byte{{}, {'a'}, make([]byte, 256)} {
+		var buf bytes.Buffer
+		if err := SetBin(&buf, value); err != nil { t.Fatal(err) }
+		if len(value) == 0 && !bytes.Equal(buf.Bytes(), []byte{0, 0}) { t.Fatalf("empty bin = %v", buf.Bytes()) }
+		if len(value) == 1 && !bytes.Equal(buf.Bytes()[:2], []byte{1, 0}) { t.Fatalf("one-byte bin prefix = %v", buf.Bytes()[:2]) }
+		if len(value) == 256 && !bytes.Equal(buf.Bytes()[:2], []byte{0, 1}) { t.Fatalf("256-byte bin prefix = %v", buf.Bytes()[:2]) }
+		decoded, err := GetBin(&buf)
+		if err != nil || !bytes.Equal(decoded, value) { t.Fatalf("GetBin length %d: decoded length %d, %v", len(value), len(decoded), err) }
+	}
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "runtime_test.go"), []byte(tests), 0o600); err != nil {

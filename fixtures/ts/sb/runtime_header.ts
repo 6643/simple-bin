@@ -58,7 +58,7 @@ const _headerBitCount = (widths: readonly number[]): [number, Error | null] => {
     let total = 0;
     for (let i = 0; i < widths.length; i++) {
         const width = widths[i];
-        if (width !== 1 && width !== 2) return [0, new Error(`header field[${i}] invalid width: ${width}`)];
+        if (width !== 0 && width !== 1 && width !== 2) return [0, new Error(`header field[${i}] invalid width: ${width}`)];
         total += width;
     }
     return [total, null];
@@ -73,6 +73,10 @@ export const readHeader = (data: Uint8Array, widths: readonly number[], kind: st
     const reader = new BitReader(data, usedBits);
     const states = new Array<number>(widths.length);
     for (let i = 0; i < widths.length; i++) {
+        if (widths[i] === 0) {
+            states[i] = 0;
+            continue;
+        }
         const [state, errState] = reader.readBits(widths[i]);
         if (errState !== null) return [[], new Error(`${kind}[${i}]: ${errState.message}`)];
         states[i] = state;
@@ -85,6 +89,10 @@ export const writeHeader = (widths: readonly number[], values: readonly number[]
     if (err !== null) return [new Uint8Array(0), err];
     const writer = new BitWriter(usedBits);
     for (let i = 0; i < widths.length; i++) {
+        if (widths[i] === 0) {
+            if (values[i] !== 0) return [new Uint8Array(0), new Error(`header[${i}] has value ${values[i]} for zero width`)];
+            continue;
+        }
         const errState = writer.writeBits(values[i], widths[i]);
         if (errState !== null) return [new Uint8Array(0), new Error(`header[${i}]: ${errState.message}`)];
     }

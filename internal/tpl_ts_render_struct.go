@@ -1,5 +1,7 @@
 package internal
 
+import "fmt"
+
 func (g *TsGenerator) renderStructFile(st TplStruct) string {
 	name := PascalCase(st.Name)
 	headerWidthsName := g.structHeaderWidthsName(st)
@@ -33,7 +35,15 @@ func (g *TsGenerator) renderStructFile(st TplStruct) string {
 	w.Line("    fields: [")
 	w.Blank()
 	for _, field := range st.Fields {
-		w.Linef("        %s,", g.tsFieldMetaExpr(name, field))
+		fieldExpr := g.tsFieldMetaExpr(name, field)
+		if needsNullBitmap(field.Type) {
+			fieldExpr = "rm.nullableField(" + fieldExpr + ")"
+		} else if field.Type.Nullable {
+			plain := field.Type
+			plain.Nullable = false
+			fieldExpr = fmt.Sprintf("rm.nullableEmptyField(%s, %s)", fieldExpr, g.structDefaultValue(plain))
+		}
+		w.Linef("        %s,", fieldExpr)
 	}
 	w.Line("    ],")
 	w.Line("});")

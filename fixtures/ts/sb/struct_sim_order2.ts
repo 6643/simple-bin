@@ -18,7 +18,7 @@ export interface SimOrder2 extends rt.Serializable, rt.Deserializable {
     newPhone: string;
 }
 
-const simOrder2HeaderWidths = [1, 2, 2, 2, 1, 2, 2] as const;
+const simOrder2HeaderWidths = [1, 0, 0, 0, 1, 0, 0] as const;
 
 const simOrder2Meta = rm.defineStruct<SimOrder2>({
     name: "SimOrder2",

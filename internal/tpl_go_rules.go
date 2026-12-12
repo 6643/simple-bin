@@ -16,6 +16,21 @@ func (g *GoGenerator) getGoType(t TplType) string {
 	if t.Name == "nil" {
 		return ""
 	}
+	if t.Nullable {
+		t.Nullable = false
+		valueType := g.getGoType(t)
+		switch t.Kind {
+		case TplKindBase:
+			if t.Name == "bin" || t.Name == "text" {
+				return valueType
+			}
+			return "*" + valueType
+		case TplKindEnum:
+			return "*" + valueType
+		default:
+			return valueType
+		}
+	}
 	if t.Kind == TplKindList || t.IsList {
 		if t.Kind == TplKindList && t.Element != nil {
 			return "[]" + g.getGoType(*t.Element)

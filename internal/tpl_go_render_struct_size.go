@@ -1,17 +1,36 @@
 package internal
 
+import "fmt"
+
 func (g *GoGenerator) renderStructSize(w *sourceWriter, st TplStruct, structName, sizeFunc, sizeValidatedFunc, validateFunc string, headerBits int) {
 	w.Linef("func %s(s *%s) (int, error) {", sizeValidatedFunc, structName)
 	w.Linef("\tif s == nil { return 0, fmt.Errorf(\"Size%s: nil value\") }", structName)
-	w.Linef("\tsize := HeaderSize(%d)", headerBits)
+	nullableFields := nullableBitmapFields(st)
+	w.Linef("\tsize := HeaderSize(%d) + (%d+7)/8", headerBits, len(nullableFields))
 	for _, field := range st.Fields {
 		fieldName := PascalCase(field.Name)
 		ref := "s." + fieldName
+		if needsNullBitmap(field.Type) {
+			w.Linef("\tif %s != nil {", ref)
+			if field.Type.Kind != TplKindStruct {
+				ref = "*" + ref
+			}
+		}
 		sizeVar := "fieldSize" + fieldName
 		switch {
+		case isTplList(field.Type) && needsNullBitmap(tplElement(field.Type)):
+			w.Linef("\t%s, err := %s", sizeVar, g.listSizeExpr(field.Type, ref))
+			w.Linef("\tif err != nil { return 0, fmt.Errorf(\"Size%s %s: %%w\", err) }", structName, fieldName)
+			w.Linef("\tsize += %s", sizeVar)
 		case isTplMap(field.Type):
 			key, sizeValue := g.mapFieldSizeCallbacks(field.Type)
-			w.Linef("\t%s, err := SizeMapBody(%s, %s, %s)", sizeVar, ref, key, sizeValue)
+			body := "SizeMapBody"
+			args := fmt.Sprintf("%s, %s, %s", ref, key, sizeValue)
+			if needsNullBitmap(*field.Type.Value) {
+				body = "SizeNullableMapBody"
+				args = fmt.Sprintf("%s, %s, func(value %s) bool { return value == nil }, %s", ref, key, g.getGoType(*field.Type.Value), sizeValue)
+			}
+			w.Linef("\t%s, err := %s(%s)", sizeVar, body, args)
 			w.Linef("\tif err != nil { return 0, fmt.Errorf(\"Size%s %s: %%w\", err) }", structName, fieldName)
 			w.Linef("\tsize += %s", sizeVar)
 		case field.Type.Name == "bool":
@@ -55,6 +74,9 @@ func (g *GoGenerator) renderStructSize(w *sourceWriter, st TplStruct, structName
 			if width, ok := goBaseEncodedWidth(field.Type.Name); ok {
 				w.Linef("\tif %s { size += %d }", g.nonDefaultExpr(field.Type, ref), width)
 			}
+		}
+		if needsNullBitmap(field.Type) {
+			w.Line("\t}")
 		}
 	}
 	w.Line("\treturn size, nil")

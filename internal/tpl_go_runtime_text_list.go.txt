@@ -48,17 +48,13 @@ func GetTextListInto(buf *bytes.Buffer, state uint8, dst []string) ([]string, er
 		}
 		return nil, nil
 	}
-	states, err := readStateBlock(buf, count, "text list state block")
-	if err != nil {
-		return nil, err
-	}
 	if cap(dst) >= count {
 		dst = dst[:count]
 	} else {
 		dst = make([]string, count)
 	}
-	for i, itemState := range states {
-		item, itemErr := GetText(buf, itemState)
+	for i := range dst {
+		item, itemErr := GetText(buf)
 		if itemErr != nil {
 			return nil, fmt.Errorf("text list[%d]: %w", i, itemErr)
 		}
@@ -81,23 +77,8 @@ func SetTextList(buf *bytes.Buffer, state uint8, values []string) error {
 	if len(values) == 0 {
 		return nil
 	}
-	states := make([]uint8, len(values))
 	for i, item := range values {
-		itemState, itemErr := TextState(len(item))
-		if itemErr != nil {
-			return fmt.Errorf("text list[%d]: %w", i, itemErr)
-		}
-		states[i] = itemState
-	}
-	header, err := writeStateBlock(states)
-	if err != nil {
-		return err
-	}
-	if _, err := buf.Write(header); err != nil {
-		return err
-	}
-	for i, item := range values {
-		if err := SetText(buf, states[i], item); err != nil {
+		if err := SetText(buf, item); err != nil {
 			return fmt.Errorf("text list[%d]: %w", i, err)
 		}
 	}
@@ -112,7 +93,7 @@ func SizeTextList(values []string) (int, error) {
 	if state == StateZero {
 		return 0, nil
 	}
-	size := 1 + itemHeaderSize(len(values))
+	size := 1
 	for i, item := range values {
 		itemSize, itemErr := SizeText(item)
 		if itemErr != nil {

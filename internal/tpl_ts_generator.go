@@ -9,9 +9,17 @@ func NewTsGenerator(cfg Config) *TsGenerator {
 }
 
 func (g *TsGenerator) getTsType(t TplType) string {
+	if t.Nullable {
+		t.Nullable = false
+		return g.getTsType(t) + " | null"
+	}
 	if t.Kind == TplKindList || t.IsList {
 		if t.Kind == TplKindList && t.Element != nil {
-			return g.getTsType(*t.Element) + "[]"
+			elementType := g.getTsType(*t.Element)
+			if t.Element.Nullable {
+				elementType = "(" + elementType + ")"
+			}
+			return elementType + "[]"
 		}
 		if t.Kind == TplKindList {
 			return "any[]"

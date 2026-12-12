@@ -40,23 +40,22 @@ func FuzzReadHeader(f *testing.F) {
 	})
 }
 
-// FuzzGetText 覆盖 text 解码的 state/length 边界.
+// FuzzGetText 覆盖 text 固定 u16 长度解码边界.
 func FuzzGetText(f *testing.F) {
-	f.Add([]byte{0x03, 'l', 'o', 'l'}, uint8(1))
-	f.Add([]byte{}, uint8(0))
-	f.Add([]byte{0x00}, uint8(2))
-	f.Fuzz(func(t *testing.T, data []byte, state uint8) {
-		state %= 4
+	f.Add([]byte{0x03, 0x00, 'l', 'o', 'l'})
+	f.Add([]byte{})
+	f.Add([]byte{0x00})
+	f.Fuzz(func(t *testing.T, data []byte) {
 		buf := bytes.NewBuffer(data)
-		// 先按 state 声明的长度补齐, 让解码有机会走到格式校验而不是直接 EOF.
-		if state == StateU8 && len(data) >= 1 {
-			need := 1 + int(data[0])
+		// 先按 u16 声明的长度补齐, 让解码有机会走到文本校验而不是直接 EOF.
+		if len(data) >= 2 {
+			need := 2 + int(data[0]) + int(data[1])<<8
 			if len(data) < need {
 				padded := append(append([]byte{}, data...), make([]byte, need-len(data))...)
 				buf = bytes.NewBuffer(padded)
 			}
 		}
-		_, _ = GetText(buf, state)
+		_, _ = GetText(buf)
 	})
 }
 

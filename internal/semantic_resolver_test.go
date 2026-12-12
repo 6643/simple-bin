@@ -38,6 +38,76 @@ func TestResolveRecursiveContainerTypes(t *testing.T) {
 	}
 }
 
+func TestResolveNullableTypesRecursively(t *testing.T) {
+	numeric := namedType("i8")
+	numeric.Nullable = true
+	text := namedType("text")
+	nullableText := text
+	nullableText.Nullable = true
+	item := namedType("Leaf")
+	item.Nullable = true
+	schema := &Schema{
+		Structs: []Struct{
+			{Name: "Leaf", Fields: []Field{{Name: "name", Type: namedType("text")}}},
+			{Name: "Item", Fields: []Field{
+				{Name: "value", Type: numeric},
+				{Name: "values", Type: listType(nullableText)},
+				{Name: "items", Type: mapType(namedType("text"), item)},
+			}},
+		},
+	}
+	ir, err := Resolve(schema)
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	if !ir.Structs[1].Fields[0].Type.Nullable {
+		t.Fatal("nullable scalar flag was lost")
+	}
+	if !ir.Structs[1].Fields[1].Type.Element.Nullable {
+		t.Fatal("nullable list element flag was lost")
+	}
+	if !ir.Structs[1].Fields[2].Type.Value.Nullable {
+		t.Fatal("nullable map value flag was lost")
+	}
+}
+
+func TestResolveRejectsNullableMapKeys(t *testing.T) {
+	key := namedType("text")
+	key.Nullable = true
+	_, err := Resolve(&Schema{Structs: []Struct{{Name: "Item", Fields: []Field{{Name: "values", Type: mapType(key, namedType("u8"))}}}}})
+	if err == nil {
+		t.Fatal("Resolve accepted nullable map key")
+	}
+}
+
+func TestNullableTypeMappings(t *testing.T) {
+	intType := TplType{Name: "i8", Kind: TplKindBase, Nullable: true}
+	leafType := TplType{Name: "Leaf", Kind: TplKindStruct, Nullable: true}
+	intList := TplType{Kind: TplKindList, Element: &intType}
+	mapType := TplType{Kind: TplKindMap, Key: &TplType{Name: "text", Kind: TplKindBase}, Value: &intType}
+	cases := []struct {
+		name    string
+		typeRef TplType
+		goType  string
+		tsType  string
+	}{
+		{name: "nullable scalar", typeRef: intType, goType: "*int8", tsType: "number | null"},
+		{name: "nullable struct", typeRef: leafType, goType: "*Leaf", tsType: "Leaf | null"},
+		{name: "nullable list element", typeRef: intList, goType: "[]*int8", tsType: "(number | null)[]"},
+		{name: "nullable map value", typeRef: mapType, goType: "map[string]*int8", tsType: "Map<string, number | null>"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			if got := (&GoGenerator{}).getGoType(testCase.typeRef); got != testCase.goType {
+				t.Fatalf("Go type = %q, want %q", got, testCase.goType)
+			}
+			if got := (&TsGenerator{}).getTsType(testCase.typeRef); got != testCase.tsType {
+				t.Fatalf("TypeScript type = %q, want %q", got, testCase.tsType)
+			}
+		})
+	}
+}
+
 func TestResolveAcceptsApprovedMapKeys(t *testing.T) {
 	keyNames := []string{"bool", "i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "text", "Status"}
 	fields := make([]Field, 0, len(keyNames))
@@ -76,9 +146,21 @@ func TestResolveRejectsNilInContainer(t *testing.T) {
 
 func TestResolveRejectsCyclesThroughContainers(t *testing.T) {
 	item := namedType("Item")
-	_, err := Resolve(&Schema{Structs: []Struct{{Name: "Item", Fields: []Field{{Name: "children", Type: listType(item)}}}}})
-	if err == nil || !strings.Contains(err.Error(), "Item -> Item") {
-		t.Fatalf("unexpected cycle result: %v", err)
+	cases := []struct {
+		name    string
+		typeRef TypeRef
+	}{
+		{name: "list element", typeRef: listType(item)},
+		{name: "map value", typeRef: mapType(namedType("text"), item)},
+		{name: "nested map value", typeRef: listType(mapType(namedType("text"), item))},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			_, err := Resolve(&Schema{Structs: []Struct{{Name: "Item", Fields: []Field{{Name: "children", Type: testCase.typeRef}}}}})
+			if err == nil || !strings.Contains(err.Error(), "Item -> Item") {
+				t.Fatalf("unexpected cycle result: %v", err)
+			}
+		})
 	}
 }
 

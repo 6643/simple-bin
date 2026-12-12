@@ -120,6 +120,16 @@ MapFixture {
     list_lists list<list<u32>>
 }
 
+NullableFixture {
+    scalar u32 | nil
+    status SimOperator | nil
+    info SimInfo | nil
+    items list<u32 | nil>
+    values map<text, u32 | nil>
+    titles map<text, text | nil>
+    optional_map map<text, u32> | nil
+}
+
 SimInfo{
     id u32
     title text
@@ -182,6 +192,10 @@ user.set_sim_info(info SimInfo) => nil
 // map input and output exercise recursive RPC values
 map.echo(values map<text, u32>) => map<text, u32>
 map.get_nested() => map<text, list<map<u8, text>>>
+
+// Nullable direct API typed values
+nullable.echo(value u32 | nil, values map<text, u32> | nil) => u32 | nil
+nullable.echo_empty(values map<text, text> | nil) => map<text, text> | nil
 
 //获取数量
 get_count(page u8) => u8

@@ -14,11 +14,12 @@ const (
 
 // TplType 模板层抽象类型。
 type TplType struct {
-	Name    string
-	Kind    TplTypeKind
-	Element *TplType
-	Key     *TplType
-	Value   *TplType
+	Name     string
+	Kind     TplTypeKind
+	Element  *TplType
+	Key      *TplType
+	Value    *TplType
+	Nullable bool
 	// IsList is retained for compatibility with older hand-built template
 	// models. Converted nodes use Kind == TplKindList and Element.
 	IsList bool
@@ -191,7 +192,7 @@ func convertType(t IRType) TplType {
 		if t.Element != nil {
 			elem = convertType(*t.Element)
 		}
-		return TplType{Kind: TplKindList, Element: &elem, IsList: true}
+		return TplType{Kind: TplKindList, Element: &elem, IsList: true, Nullable: t.Nullable}
 	case IRKindMap:
 		var key, value TplType
 		if t.Key != nil {
@@ -200,14 +201,48 @@ func convertType(t IRType) TplType {
 		if t.Value != nil {
 			value = convertType(*t.Value)
 		}
-		return TplType{Kind: TplKindMap, Key: &key, Value: &value}
+		return TplType{Kind: TplKindMap, Key: &key, Value: &value, Nullable: t.Nullable}
 	}
-	return TplType{Name: t.Name, Kind: kind, IsList: t.IsList}
+	return TplType{Name: t.Name, Kind: kind, IsList: t.IsList, Nullable: t.Nullable}
 }
 
 func isTplList(t TplType) bool { return t.Kind == TplKindList || t.IsList }
 
 func isTplMap(t TplType) bool { return t.Kind == TplKindMap }
+
+func needsNullBitmap(t TplType) bool {
+	if !t.Nullable {
+		return false
+	}
+	switch t.Kind {
+	case TplKindEnum, TplKindStruct:
+		return true
+	case TplKindBase:
+		return t.Name != "text" && t.Name != "bin"
+	default:
+		return false
+	}
+}
+
+func nullableBitmapFields(st TplStruct) []int {
+	fields := make([]int, 0, len(st.Fields))
+	for index, field := range st.Fields {
+		if needsNullBitmap(field.Type) {
+			fields = append(fields, index)
+		}
+	}
+	return fields
+}
+
+func nullableBitIndex(st TplStruct, fieldIndex int) int {
+	bit := 0
+	for index := 0; index < fieldIndex; index++ {
+		if needsNullBitmap(st.Fields[index].Type) {
+			bit++
+		}
+	}
+	return bit
+}
 
 // tplElement unwraps a container element for legacy list codec helpers. It
 // also accepts the pre-recursive IsList representation used by older tests.

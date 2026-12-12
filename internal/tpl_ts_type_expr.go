@@ -3,11 +3,7 @@ package internal
 import "fmt"
 
 func (g *TsGenerator) fieldType(t TplType) string {
-	base := g.tsQualifiedType(t)
-	if t.Kind == TplKindStruct {
-		return base + " | null"
-	}
-	return base
+	return g.tsQualifiedType(t)
 }
 
 func (g *TsGenerator) defaultValue(t TplType) string {
@@ -39,7 +35,10 @@ func (g *TsGenerator) tagWidth(t TplType) int {
 	if t.Name == "bool" && !isTplList(t) {
 		return 1
 	}
-	if t.Kind == TplKindBase && (t.Name == "text" || t.Name == "bin" || isTplList(t)) {
+	if t.Kind == TplKindBase && (t.Name == "text" || t.Name == "bin") && !isTplList(t) {
+		return 0
+	}
+	if t.Kind == TplKindBase && isTplList(t) {
 		return 2
 	}
 	if isTplList(t) || isTplMap(t) {

@@ -18,7 +18,7 @@
 - 永远完整编解码
 - 仍然是固定 schema
 - 结构字段顺序仍然由 schema 决定
-- 变长字段放在尾部顺序编码, 不引入 pointer
+- 所有字段 body 按 schema 顺序交错编码, 不引入 pointer
 
 ## 2. 目标
 
@@ -46,26 +46,30 @@
 - `list<T>`: 空列表
 - `map<K, V>`: 空映射
 - `struct`: 所有字段都为默认值
+- `T | nil`: null
 
 说明:
 
 - `f32/f64` 接受 `-0.0` 在编码时被视为零值并被规范化为 `0.0`
 - Go 中 `nil slice` 与空 slice 在 wire 上等价
+- 可空 `text`、`bin`、`list`、`map` 的 nil 与空值在 wire 上等价, 解码时规范化为空值
+- 可空标量、enum、struct 的 nil 与显式默认值不同, 通过 nullable bitmap 区分
 - `enum` 默认值按 schema 第一项判断; 如果第一项的数值不是 `0`, 则用户态传入的 `0` 在默认值判断、相等性判断和 list bitmap 判定时都要先归一化到该默认枚举值, 但 wire 上仍然只表现为“默认值 => tag/bitmap 为 0, 不写 body”
-- `struct` 的 wire 只区分“零值 struct”与“非零 struct”; 对 struct 字段和 `list<struct>` 元素, Go 的 `nil` 指针与全默认字段 struct, 以及 TypeScript 的 `null` / `undefined` 与全默认对象, 在 wire 上都等价于零值 struct, 差异只存在于各语言的用户态表示
+- 非 nullable `struct` 的 wire 只区分“零值 struct”与“非零 struct”; Go 的 `nil` 指针与全默认字段 struct, 以及 TypeScript 的 `null` / `undefined` 与全默认对象, 在 wire 上都等价于零值 struct
 
 ## 5. 总体布局
 
 一个结构体编码为:
 
 ```text
-header + body
+nullable_bitmap? + header + body
 ```
 
 其中:
 
 - `header`: 逐字段写入 tag bit, 定长且可预先算出字节数
 - `body`: 按 **schema 字段顺序** 依次写入每个字段的实际内容
+- `nullable_bitmap`: 仅当存在可空标量、enum 或 struct 字段时出现
 
 不使用 pointer / offset.
 
@@ -102,17 +106,7 @@ tag 宽度都是 `1 bit`:
 
 ### 6.3 `text`
 
-tag 宽度 `2 bit`:
-
-- `00 = 空串, 不传 body`
-- `01 = 长度使用 u8`
-- `10 = 长度使用 u16`
-- `11 = 非法`
-
-body 形式:
-
-- `01`: `u8(len) + bytes`
-- `10`: `u16(len) + bytes`
+`text` 不占 header tag, body 固定为 `u16(len) + UTF-8 bytes`. 长度是 UTF-8 编码后的字节数, 范围为 `0..65535`. 空字符串编码为两个零字节.
 
 约束:
 
@@ -122,22 +116,11 @@ body 形式:
 
 ### 6.4 `bin`
 
-tag 宽度 `2 bit`:
-
-- `00 = 空, 不传 body`
-- `01 = 长度使用 u8`
-- `10 = 长度使用 u16`
-- `11 = 长度使用 u24`
-
-body 形式:
-
-- `01`: `u8(len) + bytes`
-- `10`: `u16(len) + bytes`
-- `11`: `u24(len) + bytes`
+`bin` 不占 header tag, body 固定为 `u16(len) + payload`.
 
 约束:
 
-- 单个 `bin` 字段最大长度为 `16777215` (`0xFFFFFF`)
+- 单个 `bin` 字段最大长度为 `65535` (`0xFFFF`)
 - 超过该上限直接视为编码错误
 
 ### 6.5 `list`
@@ -166,15 +149,15 @@ map 字段使用 `2 bit` 状态, 与 `list<T>` 相同:
 
 body 布局为 `u8(count) + entries`. 每项按 `key` 后接 `value` 编码. count 范围为 `1-255`, 超过 255 项时编码失败. Go nil map 与空 map 的 wire 表示相同, TypeScript map 字段默认值为空 `Map`.
 
-map key 仅允许 `bool`、有符号或无符号整数、`text` 与声明的 enum. 值可为任意可序列化基础类型、enum、struct、`list<T>` 或 `map<K, V>`, 也可继续递归嵌套. `nil` 不是值类型. 容器不能隐藏 struct 引用环.
+map key 仅允许 `bool`、有符号或无符号整数、`text` 与声明的 enum. 值可为任意可序列化基础类型、enum、struct、`list<T>` 或 `map<K, V>`, 也可继续递归嵌套. 裸 `nil` 不是值类型, nullable 值遵循第 9 节. 容器不能隐藏 struct 引用环.
 
 输出前按 key 的规范化编码字节做升序字典序排列. enum key 先执行与普通 enum 相同的归一化和可赋值性检查. 若不同内存 key 归一化后产生相同 key 字节, 编码失败. 解码器拒绝重复 wire key, 但允许输入项未排序.
 
-key 使用直接 typed-value 编码: bool 为一个字节, 整数为定宽小端, enum 为一个字节, text 使用现有紧凑 text 状态与 payload. 值使用现有直接 typed-value 编码, 并递归扩展 list/map.
+key 使用直接 typed-value 编码: bool 为一个字节, 整数为定宽小端, enum 为一个字节, text 使用 `u16(len) + UTF-8 bytes`. 值使用现有直接 typed-value 编码, 并递归扩展 list/map.
 
 ### 6.7 `struct`
 
-嵌套 `struct` 使用 `1 bit`:
+非可空嵌套 `struct` 使用 `1 bit`:
 
 - `0 = 零值 struct, 不传 body`
 - `1 = 递归编码整个子 struct`
@@ -182,11 +165,15 @@ key 使用直接 typed-value 编码: bool 为一个字节, 整数为定宽小端
 说明:
 
 - 这里的“零值 struct”按语义判断, 不是按用户态表示判断
-- 因此 `nil` / `null` / `undefined` 与“所有字段都为默认值”的 struct 在 wire 上必须编码成同一个 `0` 状态
+- 因此非可空 struct 的 `nil` / `null` / `undefined` 与“所有字段都为默认值”的 struct 在 wire 上必须编码成同一个 `0` 状态
+
+可空 struct 字段使用 nullable bitmap 保留 null 与零值 struct 的差异.
 
 ### 6.8 递归类型与既有 list 编码
 
-`.sb` 类型表达式采用 `Type := NamedType | list<Type> | map<MapKeyType, Type>`. `list<T>` 与 `map<K, V>` 可递归嵌套. 既有非嵌套 list 元素类型继续使用原优化布局, 保持已有 list wire bytes 不变. 当 list 元素本身是 list 或 map 时, 每个元素使用递归 typed-value 编码.
+`.sb` 类型表达式采用 `Type := NamedType | list<Type> | map<MapKeyType, Type>`, 并可用 `| nil` 声明 nullable 值. `list<T>` 与 `map<K, V>` 可递归嵌套. 既有非 nullable scalar、enum、struct list 元素继续使用优化布局. `list<text>` 与 `list<bin>` 使用固定 `u16` 元素长度. 当 list 元素本身是 list 或 map 时, 每个元素使用递归 typed-value 编码.
+
+nullable `text`、`bin`、`list`、`map` 与对应空值采用相同 wire 编码. nullable 标量、enum、struct 值与对应默认值采用 nullable bitmap 区分.
 
 ## 7. Header 打包规则
 
@@ -199,6 +186,8 @@ key 使用直接 typed-value 编码: bool 为一个字节, 整数为定宽小端
 - 允许单个 tag 跨字节
 - `header_size = ceil(total_tag_bits / 8)`
 - 最后一个字节未使用的 padding bit 必须为 `0`
+
+结构体 nullable bitmap 紧邻普通 header 之前, 仅收录声明为 nullable 且 wire 需要区分 null 与默认值的标量、enum、struct 字段. bit 按 schema 字段顺序分配, MSB first, `1` 表示 null. 末尾未用 bit 必须为 `0`. 普通 header state 对 nullable 字段为 null 时必须为 `0`. 没有此类字段的结构体不写 bitmap.
 
 全局 bit offset 定义:
 
@@ -221,7 +210,6 @@ key 使用直接 typed-value 编码: bool 为一个字节, 整数为定宽小端
 
 - header 内部不为字段做额外对齐
 - 只有整个 header 末尾允许 padding
-- `list` 的 `item header block` 也复用这一套 bit 打包规则
 
 ## 8. Body 编码规则
 
@@ -248,8 +236,8 @@ body 严格按 schema 字段顺序写入, 每个字段独立判断:
 
 - `list<bool>`: count 后跟 bit-packed bool 数据
 - `list<i8/u8/i16/u16/i32/u32/i64/u64/f32/f64/enum/struct>`: count 后跟“value bitmap + non-default bodies”
-- `list<text>`: count 后跟“元素状态头 + 元素数据尾部”
-- `list<bin>`: count 后跟“元素状态头 + 元素数据尾部”
+- `list<text>`: count 后每个元素跟固定 `u16(len) + payload`
+- `list<bin>`: count 后每个元素跟固定 `u16(len) + payload`
 
 #### 8.3.1 `list<bool>`
 
@@ -368,41 +356,11 @@ list<Game> = [zeroGame, gameA, zeroGame, gameB]
 
 其中 `zeroGame` 表示“所有字段都为默认值”的 `Game`.
 
-其中 `list<text>` / `list<bin>` 的列表内布局为:
-
-```text
-count + item header block + item tail
-```
-
-- `item header block`: 每个元素占 `2 bit`
-- `item tail`: 按元素顺序写入所有非空元素的数据
-
-`list<text>` 的元素状态:
-
-- `00 = 空串`
-- `01 = 长度使用 u8`
-- `10 = 长度使用 u16`
-- `11 = 非法`
-
-`list<bin>` 的元素状态:
-
-- `00 = 空`
-- `01 = 长度使用 u8`
-- `10 = 长度使用 u16`
-- `11 = 长度使用 u24`
-
-说明:
-
-- 列表内的 `text` / `bin` 元素与字段级 `text` / `bin` 使用同一套紧凑长度语义
-- `item_header_size = ceil(count * 2 / 8)`
-- 空元素只在 `item header block` 中占状态位, 不在 `item tail` 中占 body
-- `item header block` 也按“连续 bitstream + MSB -> LSB”打包
-- 由于 `item header block` 总是从 `count` 之后的字节边界开始, 且每个元素固定占 `2 bit`, 所以**单个元素状态不会跨字节**
-- 每 `4` 个元素正好占满 `1` 个字节; 超过 `4` 个元素时, 是整个 `item header block` 跨到下一个字节, 不是某个元素状态被拆开
+`list<text>` 与 `list<bin>` 在 count 后逐项写入固定 `u16(len) + payload`, 空项也写两个零长度字节.
 
 ## 9. 规范编码要求
 
-必须使用最短合法编码.
+必须使用规范编码, 包括 canonical count 状态、默认值 bitmap 和零 padding.
 
 ### 9.1 定宽字段
 
@@ -411,18 +369,17 @@ count + item header block + item tail
 
 ### 9.2 `text`
 
-- `len=0` 只能写 `00`
-- `1..255` 必须写 `01`
-- `256..65535` 必须写 `10`
+- 固定写 `u16(len) + UTF-8 bytes`, 长度使用小端
+- `len` 范围为 `0..65535`
+- `len=0` 写两个零字节
 - body bytes 必须是合法 UTF-8
 
 ### 9.3 `bin`
 
-- `len=0` 只能写 `00`
-- `1..255` 必须写 `01`
-- `256..65535` 必须写 `10`
-- `65536..16777215` 必须写 `11`
-- `>16777215` 非法
+- 固定写 `u16(len) + payload`, 长度使用小端
+- `len` 范围为 `0..65535`
+- `len=0` 写两个零字节
+- `>65535` 非法
 
 ### 9.4 `list`
 
@@ -442,20 +399,53 @@ count + item header block + item tail
 - bitmap 中 bit=`1` 表示非默认值元素, 按 schema 顺序写入 body
 - 默认值元素不得写入 body
 - 非默认值元素不得省略 body
+- 该优化布局只用于非 nullable 元素
 - `enum` 的默认值按 schema 第一个枚举项判断, 不是按数值 `0` 判断
 - 如果 schema 第一项的数值不是 `0`, 则用户态 `0` 必须先归一化为该默认枚举值后再参与默认值判定与 bitmap 判定
 - `struct` 的默认值按“所有字段都为默认值”判断
 - `struct` 的非默认值元素 body 必须递归使用 struct 编码规则
-- `list<struct>` 中的 `nil` / `null` / `undefined` 元素与“所有字段都为默认值”的元素在 wire 上等价, 都必须落到 bitmap=`0`
+- 非 nullable `list<struct>` 中的 `nil` / `null` / `undefined` 元素与“所有字段都为默认值”的元素在 wire 上等价, 都必须落到 bitmap=`0`
 
-### 9.7 `list<text>` / `list<bin>` 列表元素
+### 9.7 Nullable list 元素
 
-- `list<text>` 列表中的空字符串元素必须写 `00`
-- `list<text>` 列表中的非空元素必须按 `u8/u16` 最短长度编码
-- `list<bin>` 列表中的空元素必须写 `00`
-- `list<bin>` 列表中的非空元素必须按 `u8/u16/u24` 最短长度编码
+对 `list<T | nil>`, 当 `T` 是标量、enum 或 struct 时, count 后写一个 nullable bitmap, 再按顺序写所有非 null 元素的完整 typed-value. bitmap 每个 list index 占 1 bit, `1` 表示 null. 即使非 null 值是默认值, 也必须写 typed-value, 以区别于 null. Padding bit 必须为 `0`.
+
+当 `T` 是 `text`、`bin`、`list` 或 `map` 时, null 规范化为空值, 沿用对应空值编码, 不写 nullable bitmap.
+
+### 9.8 `list<text>` / `list<bin>` 列表元素
+
+- `list<text>` 每个元素固定写 `u16(len) + UTF-8 bytes`
+- `list<bin>` 每个元素固定写 `u16(len) + payload`
+- 空元素固定写两个零字节
+
+### 9.9 Nullable map 值
+
+对 `map<K, V | nil>`, 当 `V` 是标量、enum 或 struct 时, count 后先写 nullable value bitmap, 再按规范化 key 编码字节升序写 entries. bitmap 位置对应排序后的 entry 顺序, `1` 表示 null. Null value 不写 payload. 非 null value 使用完整 typed-value 编码, 默认值也必须写入. Padding bit 必须为 `0`.
+
+当 `V` 是 `text`、`bin`、`list` 或 `map` 时, null 规范化为空值, 沿用对应空值编码, 不写 value bitmap. Map key 永远不可 nullable.
+
+### 9.10 API 直接值
+
+API 参数和返回值直接使用 nullable 标量、enum 或 struct 时, typed-value 前写一个 byte. 该 byte 的 MSB 为 null bit, 其余 bit 必须为 `0`. Null 时省略 typed-value. 非 null 时写完整 typed-value, 包括默认值. nullable `text`、`bin`、`list`、`map` 不写该 byte, 而是规范化为空值.
 
 解码器可以对非规范编码直接报错.
+
+nullable 类型在 schema 中通过 `| nil` 声明, 例如:
+
+```sb
+Profile {
+    age u8 | nil
+    status AccountStatus | nil
+    manager Manager | nil
+    scores list<u32 | nil>
+    limits map<text, u32 | nil>
+    labels map<text, text | nil>
+}
+
+profile.lookup(id u32 | nil) => u32 | nil
+```
+
+此例中的 struct 字段按 nullable bitmap 顺序记录 `age`、`status`、`manager` 是否为 null. `scores` 与 `limits` 在容器 body 中各自记录 null 元素/值 bitmap. `labels` 的 null 值按空文本编码, 不额外占 bitmap. API 参数与返回值按第 9.10 节编码.
 
 ## 10. `Game` 示例
 
@@ -471,37 +461,36 @@ Game{
 字段 tag 宽度:
 
 - `id`: `1 bit`
-- `name`: `2 bit`
+- `name`: `0 bit`, text 固定长度前缀不需要 tag
 
-总共 `3 bit`, 所以 header 占 `1 byte`.
+总共 `1 bit`, 所以 header 占 `1 byte`.
 
 ### 10.1 `Game{id:0, name:"lol"}`
 
 逻辑 tag:
 
 - `id = 0`
-- `name = 01`
 
 header 位流:
 
 ```text
-0 | 01 | 00000
+0 | 0000000
 ```
 
 按连续 bitstream 且 `MSB -> LSB` 填充后:
 
 ```text
-00100000 = 0x20
+00000000 = 0x00
 ```
 
-body (按字段顺序, 只有 `name` 非零):
+body (按字段顺序):
 
-- `name`: `03 6C 6F 6C`
+- `name`: `03 00 6C 6F 6C`
 
 最终 wire:
 
 ```text
-20 03 6C 6F 6C
+00 03 00 6C 6F 6C
 ```
 
 ### 10.2 `Game{id:7, name:""}`
@@ -509,12 +498,11 @@ body (按字段顺序, 只有 `name` 非零):
 逻辑 tag:
 
 - `id = 1`
-- `name = 00`
 
 header 位流:
 
 ```text
-1 | 00 | 00000
+1 | 0000000
 ```
 
 按连续 bitstream 且 `MSB -> LSB` 填充后:
@@ -523,14 +511,15 @@ header 位流:
 10000000 = 0x80
 ```
 
-body (按字段顺序, 只有 `id` 非零):
+body (按字段顺序):
 
 - `id`: `07 00 00 00`
+- `name`: `00 00`
 
 最终 wire:
 
 ```text
-80 07 00 00 00
+80 07 00 00 00 00 00
 ```
 
 ### 10.3 `Game{id:7, name:"lol"}`
@@ -538,32 +527,31 @@ body (按字段顺序, 只有 `id` 非零):
 逻辑 tag:
 
 - `id = 1`
-- `name = 01`
 
 header 位流:
 
 ```text
-1 | 01 | 00000
+1 | 0000000
 ```
 
 按连续 bitstream 且 `MSB -> LSB` 填充后:
 
 ```text
-10100000 = 0xA0
+10000000 = 0x80
 ```
 
 body (按字段顺序):
 
 - `id`: `07 00 00 00`
-- `name`: `03 6C 6F 6C`
+- `name`: `03 00 6C 6F 6C`
 
 最终 wire:
 
 ```text
-A0 07 00 00 00 03 6C 6F 6C
+80 07 00 00 00 03 00 6C 6F 6C
 ```
 
-### 10.4 跨字节 header 示例
+### 10.4 混合字段与 list 示例
 
 Schema:
 
@@ -580,79 +568,47 @@ Demo{
 字段 tag 宽度:
 
 - `id`: `1 bit`
-- `title`: `2 bit`
-- `desc`: `2 bit`
-- `blob`: `2 bit`
 - `items`: `2 bit`
 
-总共 `9 bit`, 所以 header 占 `2 byte`.
+`title`、`desc`、`blob` 不占 tag bits. 总共 `3 bit`, 所以 header 占 `1 byte`.
 
 假设:
 
 - `id = 7`，所以 `id = 1`
-- `title = "a"`，长度可用 `u8`，所以 `title = 01`
-- `desc` 长度为 `300`，需用 `u16`，所以 `desc = 10`
-- `blob` 为空，所以 `blob = 00`
+- `title = "a"`
+- `desc` 长度为 `300` 字节
+- `blob` 为空
 - `items = [1, 2, 3]`，count 可用 `u8`，所以 `items = 01`
 
 header 位流:
 
 ```text
-1 | 01 | 10 | 00 | 01
+1 | 01
 ```
 
 把它当作连续 bitstream, 按 `MSB -> LSB` 填充后:
 
 ```text
-10110000 10000000
-   0xB0     0x80
+10100000
+  0xA0
 ```
 
-这里最后一个字段 `items = 01` 正好跨字节:
+body 按字段顺序写入:
 
-- `items` 的第 1 个 bit(`0`) 落在第 1 个字节的 bit0
-- `items` 的第 2 个 bit(`1`) 落在第 2 个字节的 bit7
+- `id`: `07 00 00 00`
+- `title`: `01 00 61`
+- `desc`: `2C 01` 后接 300 个 `62` 字节
+- `blob`: `00 00`
+- `items`: `03 E0 01 00 00 00 02 00 00 00 03 00 00 00`
 
-这就是“允许 2-bit tag 跨字节”的具体效果.
-
-### 10.5 `list<text>` / `list<bin>` 列表的 `item header block` 示例
-
-对于 `list<text>` / `list<bin>` 列表, `item header block` 虽然也是 bitstream, 但因为它从 `count` 之后的字节边界开始, 且每个元素状态固定占 `2 bit`, 所以**单个元素状态不会跨字节**.
-
-假设:
-
-- 有一个 `list<text>` 列表, `count = 5`
-- 5 个元素状态依次为: `01 | 00 | 10 | 01 | 00`
-
-那么前 `4` 个元素正好占满第 `1` 个字节:
-
-```text
-01 | 00 | 10 | 01
-= 01001001
-= 0x49
-```
-
-第 `5` 个元素从下一个字节重新开始:
-
-```text
-00 | 000000
-= 00000000
-= 0x00
-```
-
-因此 `item header block` 是:
-
-```text
-49 00
-```
-
-这里跨字节的是整个 `item header block`, 不是某个单独元素状态.
+`items` 的 header tag 表示 list count 使用 `u8`. list body 中 `03` 是 count, `E0` 是三个非默认元素的 value bitmap.
 
 ## 11. 设计取舍
 
 这版草案的核心取舍是:
 
-- 用更复杂的 header 换更小的零值/短字符串包体
+- 用 header 中的默认值状态减少常见标量和 list body
+- `text` / `bin` 采用统一的固定 `u16` 长度前缀, 不编码长度状态
 - 保留顺序读取, 不引入 pointer
 - 不为部分读取优化
 
@@ -660,7 +616,7 @@ header 位流:
 
 - 完整编解码
 - 固定 schema
-- 短 `text` / 短 `bin` / 小 list 很常见
+- 零值标量、小 list 和有固定 schema 的结构数据很常见
 
 它不适合:
 
@@ -676,12 +632,12 @@ header 位流:
 
 以下情况统一视为解码错误:
 
-- 本应使用更短编码, 却使用了更长编码
-- 默认值元素仍然写入了 body
-- 非默认值元素缺少 body
-- `text` / `bin` / `list` 使用了非法状态值
-- 长度或 count 超出该状态允许的范围
-- header、bitmap、item header block 与 body 实际内容不一致
+- 默认值 list bitmap 将默认值元素标记为有 body
+- 默认值 list bitmap 将非默认值元素标记为省略 body
+- nullable list/map 的 null bitmap 与 value payload 不一致
+- `list` / `map` 使用了非法状态值
+- `text` / `bin` 长度或容器 count 超出类型允许的范围
+- header、nullable bitmap、list bitmap 与 body 实际内容不一致
 
 也就是:
 
@@ -697,10 +653,9 @@ header 位流:
   - 或 `Games[3].Title`
 - 阶段
   - `header`
-  - `fixed_block`
-  - `var_tail`
+  - `nullable_bitmap`
   - `value_bitmap`
-  - `item_header_block`
+  - `field_body`
 - 偏移
   - `byte offset`
   - 如果发生在 bitstream 中, 再补 `bit offset`
@@ -721,18 +676,18 @@ header 位流:
 
 建议长期保留以下回归样例:
 
-- `Game{id:0, name:"lol"} -> 20 03 6C 6F 6C`
-- `Game{id:7, name:""} -> 80 07 00 00 00`
-- `Game{id:7, name:"lol"} -> A0 07 00 00 00 03 6C 6F 6C`
-- `Demo` 的跨字节 header 示例
-- `list<text>` / `list<bin>` 的 `item header block = 49 00` 示例
+- `Game{id:0, name:"lol"} -> 00 03 00 6C 6F 6C`
+- `Game{id:7, name:""} -> 80 07 00 00 00 00 00`
+- `Game{id:7, name:"lol"} -> 80 07 00 00 00 03 00 6C 6F 6C`
+- `Demo` 的混合字段与 list 编码示例
 - `list<u32> = [1, 2, 0, 0, 3]` 位图示例
 - `list<i8> = [1, 2, 0, 0, 3]` 位图示例
 - `list<struct>` list 的 bitmap 语义示例
+- Nullable struct、list 和 map 的 null/default bitmap 示例
 
 还需要补边界测试:
 
-- `u8/u16/u24` 长度边界
+- `u16` 长度边界 `0/1/255/256/65535/65536`
 - `count=0/255/256`
 - 非规范编码
 - `-0.0` 被规范化为 `0.0`

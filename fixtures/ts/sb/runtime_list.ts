@@ -1,8 +1,8 @@
-import { Buffer, StateU16, StateU24, StateU8, StateZero, bitmapSize, errU, itemHeaderSize, resultU, setU8, getU8 } from "./runtime_base.ts"
+import { Buffer, StateU16, StateU24, StateU8, StateZero, bitmapSize, errU, resultU, setU8, getU8 } from "./runtime_base.ts"
 import type { Err } from "./runtime_base.ts"
-import { decodeBitmap, decodeStateBlock, encodeBitmap, encodeStateBlock } from "./runtime_header.ts"
-import { getBin, setBin, binState } from "./runtime_bin.ts"
-import { getText, setText, textState } from "./runtime_text.ts"
+import { decodeBitmap, encodeBitmap } from "./runtime_header.ts"
+import { getBin, setBin } from "./runtime_bin.ts"
+import { getText, setText } from "./runtime_text.ts"
 
 export const listCountState = (count: number): [number, Error | null] => {
     if (count < 0) return [0, new Error(`negative list count: ${count}`)];
@@ -124,39 +124,23 @@ export const setZeroList = <T>(
 export const getTextList = (buf: Buffer, state: number): [string[], Error | null] => {
     const [count, err] = getListCount(buf, state);
     if (err !== null) return [[], err];
-    const size = itemHeaderSize(count);
-    const [header, err2] = buf.read(size);
-    if (err2 !== null) return [[], new Error(`text list state block not enough data: ${buf.len} - ${size}`)];
-    const [states, err3] = decodeStateBlock(header, count);
-    if (err3 !== null) return [[], err3];
     const list = new Array<string>(count);
     for (let i = 0; i < count; i++) {
-        const [item, err4] = getText(buf, states[i]);
-        if (err4 !== null) return [[], new Error(`text list[${i}]: ${err4.message}`)];
+        const [item, itemErr] = getText(buf);
+        if (itemErr !== null) return [[], new Error(`text list[${i}]: ${itemErr.message}`)];
         list[i] = item;
     }
     return [list, null];
 };
-export const setTextList = (buf: Buffer, state: number, v: string[]): Error | null => {
+export const setTextList = (buf: Buffer, state: number, v: Array<string | null>): Error | null => {
     const [canonical, err] = listCountState(v.length);
     if (err !== null) return err;
     if (state !== canonical) return new Error(`text list state ${state} is not canonical for count ${v.length}`);
     const err2 = setListCount(buf, state, v.length);
     if (err2 !== null) return err2;
-    if (v.length === 0) return null;
-    const states = new Array<number>(v.length);
     for (let i = 0; i < v.length; i++) {
-        const [itemState, err3] = textState(v[i]);
-        if (err3 !== null) return new Error(`text list[${i}]: ${err3.message}`);
-        states[i] = itemState;
-    }
-    const [header, err4] = encodeStateBlock(states);
-    if (err4 !== null) return err4;
-    const err5 = buf.write(header);
-    if (err5 !== null) return err5;
-    for (let i = 0; i < v.length; i++) {
-        const err6 = setText(buf, states[i], v[i]);
-        if (err6 !== null) return new Error(`text list[${i}]: ${err6.message}`);
+        const itemErr = setText(buf, v[i] ?? "");
+        if (itemErr !== null) return new Error(`text list[${i}]: ${itemErr.message}`);
     }
     return null;
 };
@@ -164,39 +148,71 @@ export const setTextList = (buf: Buffer, state: number, v: string[]): Error | nu
 export const getBinList = (buf: Buffer, state: number): [Uint8Array[], Error | null] => {
     const [count, err] = getListCount(buf, state);
     if (err !== null) return [[], err];
-    const size = itemHeaderSize(count);
-    const [header, err2] = buf.read(size);
-    if (err2 !== null) return [[], new Error(`bin list state block not enough data: ${buf.len} - ${size}`)];
-    const [states, err3] = decodeStateBlock(header, count);
-    if (err3 !== null) return [[], err3];
     const list = new Array<Uint8Array>(count);
     for (let i = 0; i < count; i++) {
-        const [item, err4] = getBin(buf, states[i]);
-        if (err4 !== null) return [[], new Error(`bin list[${i}]: ${err4.message}`)];
+        const [item, itemErr] = getBin(buf);
+        if (itemErr !== null) return [[], new Error(`bin list[${i}]: ${itemErr.message}`)];
         list[i] = item;
     }
     return [list, null];
 };
-export const setBinList = (buf: Buffer, state: number, v: Uint8Array[]): Error | null => {
+export const setBinList = (buf: Buffer, state: number, v: Array<Uint8Array | null>): Error | null => {
     const [canonical, err] = listCountState(v.length);
     if (err !== null) return err;
     if (state !== canonical) return new Error(`bin list state ${state} is not canonical for count ${v.length}`);
     const err2 = setListCount(buf, state, v.length);
     if (err2 !== null) return err2;
-    if (v.length === 0) return null;
-    const states = new Array<number>(v.length);
     for (let i = 0; i < v.length; i++) {
-        const [itemState, err3] = binState(v[i].byteLength);
-        if (err3 !== null) return new Error(`bin list[${i}]: ${err3.message}`);
-        states[i] = itemState;
-    }
-    const [header, err4] = encodeStateBlock(states);
-    if (err4 !== null) return err4;
-    const err5 = buf.write(header);
-    if (err5 !== null) return err5;
-    for (let i = 0; i < v.length; i++) {
-        const err6 = setBin(buf, states[i], v[i]);
-        if (err6 !== null) return new Error(`bin list[${i}]: ${err6.message}`);
+        const itemErr = setBin(buf, v[i] ?? new Uint8Array());
+        if (itemErr !== null) return new Error(`bin list[${i}]: ${itemErr.message}`);
     }
     return null;
+};
+
+export const getNullableList = <T>(
+    buf: Buffer,
+    state: number,
+    getItem: (buf: Buffer) => [T, Err | null],
+): [Array<T | null>, Err] => {
+    const [count, err] = getListCount(buf, state);
+    if (err !== null) return [[], err];
+    if (count === 0) return [[], undefined];
+    const size = bitmapSize(count);
+    const [bitmap, bitmapErr] = buf.read(size);
+    if (bitmapErr !== null) return [[], new Error(`nullable list bitmap not enough data: ${buf.len} - ${size}`)];
+    const [bits, paddingErr] = decodeBitmap(bitmap, count);
+    if (paddingErr !== null) return [[], paddingErr];
+    const values: Array<T | null> = new Array(count);
+    for (let index = 0; index < count; index++) {
+        if (bits[index]) {
+            values[index] = null;
+            continue;
+        }
+        const [item, itemErr] = getItem(buf);
+        if (itemErr !== undefined && itemErr !== null) return [[], new Error(`nullable list[${index}]: ${itemErr.message}`)];
+        values[index] = item;
+    }
+    return [values, undefined];
+};
+
+export const setNullableList = <T>(
+    buf: Buffer,
+    state: number,
+    values: Array<T | null>,
+    setItem: (buf: Buffer, item: T) => Err | null,
+): Err => {
+    const [canonical, err] = listCountState(values.length);
+    if (err !== null) return err;
+    if (state !== canonical) return new Error(`nullable list state ${state} is not canonical for count ${values.length}`);
+    const countErr = setListCount(buf, state, values.length);
+    if (countErr !== null || values.length === 0) return countErr === null ? undefined : countErr;
+    const bits = values.map(item => item === null);
+    const bitmapErr = buf.write(encodeBitmap(bits));
+    if (bitmapErr !== null) return bitmapErr;
+    for (let index = 0; index < values.length; index++) {
+        if (bits[index]) continue;
+        const itemErr = setItem(buf, values[index] as T);
+        if (itemErr !== undefined && itemErr !== null) return new Error(`nullable list[${index}]: ${itemErr.message}`);
+    }
+    return undefined;
 };
